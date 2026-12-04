@@ -2,6 +2,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "Ps5Formats.js" as Ps5Formats
 
 DialogLayer {
     id: ps5Dialog
@@ -11,21 +12,56 @@ DialogLayer {
     title: qsTr("PS5 串流")
     sub: qsTr("局域网 Remote Play · 凭据加密保存在本机")
     dialogWidth: 680
-    actions: [
-        { label: veyra.ps5.active ? qsTr("断开") : qsTr("取消") },
-        { label: veyra.ps5.active ? qsTr("应用设置并重连") : qsTr("连接"), primary: true }
-    ]
+    actions: Ps5Formats.sessionActions(veyra.ps5.active)
     onActionTriggered: label => {
         if (label === qsTr("断开")) { veyra.ps5Cancel(); return }
         if (label === qsTr("取消")) { if (veyra.ps5.busy) veyra.ps5Cancel(); else dialogHost.close(); return }
         if (veyra.ps5Connect()) { dialogHost.close(); dialogHost.startPs5() }
     }
+    onOpened: veyra.ps5Load()
+    // The 8-digit code stays until a pairing is saved, so a refused attempt can be retried.
     Connections {
-        target: dialogHost
-        function onDialogChanged() { if (dialogHost.dialog === "ps5") veyra.ps5Load() }
+        target: veyra
+        ignoreUnknownSignals: true
+        function onPs5PairSaved() { pairPin.text = "" }
     }
-    readonly property var qualities: [{ id: "0", label: "720p · 30 fps" }, { id: "1", label: "720p · 60 fps" }, { id: "2", label: "1080p · 30 fps" }, { id: "3", label: "1080p · 60 fps" }]
-    readonly property var bitrates: [5, 10, 15, 20, 30, 50, 80, 100].map((m, i) => ({ id: String(i), label: m + " Mbps" }))
+    readonly property var qualities: Ps5Formats.qualities
+    readonly property var bitrates: Ps5Formats.bitrates
+
+    component TouchpadPressOnlyRow: VRow {
+        id: touchpadRow
+        property bool viewOnly: false
+        property bool checked: false
+        signal picked(bool checked)
+        label: qsTr("触摸板仅转发按压")
+        hint: qsTr("保留按下触摸板的操作，忽略轻触和滑动。")
+        VSwitch {
+            objectName: "ps5-touchpad-press-only"
+            checked: touchpadRow.checked
+            enabled: !touchpadRow.viewOnly
+            onToggled: checked => touchpadRow.picked(checked)
+        }
+    }
+    component GyroCalibrationRow: VRow {
+        id: gyroRow
+        property bool controllerConnected: false
+        property bool gyroAvailable: false
+        property bool calibrating: false
+        property bool calibrationEnabled: true
+        property string calibratingHint: ""
+        signal calibrate()
+        label: qsTr("陀螺仪")
+        hint: calibrating && calibratingHint.length ? calibratingHint
+            : !controllerConnected ? qsTr("连接串流及电脑手柄后可校准")
+            : gyroAvailable ? qsTr("手柄支持陀螺仪") : qsTr("手柄没有陀螺仪")
+        VButton {
+            objectName: "ps5-gyro-calibrate"
+            text: gyroRow.calibrating ? qsTr("校准中…") : qsTr("校准")
+            ghost: true
+            enabled: gyroRow.calibrationEnabled
+            onClicked: gyroRow.calibrate()
+        }
+    }
 
     DialogSection { text: qsTr("主机") }
     DialogGroup {
@@ -69,8 +105,8 @@ DialogLayer {
             hint: qsTr("PS5 设置 → 系统 → 远程游玩 → 关联设备")
             RowLayout {
                 spacing: 6
-                DialogTextField { id: pairPin; implicitWidth: 120; placeholder: "••••••••" }
-                VButton { text: qsTr("配对并保存"); enabled: !veyra.ps5.busy; onClicked: { veyra.ps5Pair(pairPin.text); pairPin.text = "" } }
+                DialogTextField { id: pairPin; objectName: "ps5-pair-pin"; implicitWidth: 120; placeholder: "••••••••" }
+                VButton { objectName: "ps5-pair"; text: qsTr("配对并保存"); enabled: !veyra.ps5.busy; onClicked: veyra.ps5Pair(pairPin.text) }
             }
         }
         VRow {
@@ -90,7 +126,7 @@ DialogLayer {
             label: qsTr("编码")
             hint: qsTr("HDR 需要 PS5 实际输出 HDR 且 Windows HDR 开启")
             VSeg {
-                options: [{ id: "0", label: "H.264" }, { id: "1", label: "H.265" }, { id: "2", label: "H.265 HDR" }]
+                options: Ps5Formats.codecs
                 current: String(veyra.ps5.codec || 0)
                 onPicked: id => veyra.ps5Set("codec", Number(id))
             }
@@ -118,18 +154,24 @@ DialogLayer {
             }
         }
         VRow {
+            visible: !!veyra.ps5Input
+            label: qsTr("手柄控制")
+            ControllerPanelButton {
+                objectName: "controller-panel-ps5-entry"
+                text: qsTr("手柄映射")
+                trailingIcon: "chevronRight"
+                onClicked: dialogHost.openPs5Mapping()
+            }
+        }
+        VRow {
             label: qsTr("仅观看")
             hint: qsTr("不向 PS5 转发电脑手柄输入")
             VSwitch { checked: veyra.ps5.viewOnly === true; onToggled: checked => veyra.ps5Set("viewOnly", checked) }
         }
-        VRow {
-            label: qsTr("触摸板仅转发按压")
-            hint: qsTr("保留按下触摸板的操作，忽略轻触和滑动。")
-            VSwitch {
-                checked: veyra.ps5.touchpadPressOnly === true
-                enabled: veyra.ps5.viewOnly !== true
-                onToggled: checked => veyra.ps5Set("touchpadPressOnly", checked)
-            }
+        TouchpadPressOnlyRow {
+            checked: veyra.ps5.touchpadPressOnly === true
+            viewOnly: veyra.ps5.viewOnly === true
+            onPicked: checked => veyra.ps5Set("touchpadPressOnly", checked)
         }
         // The mirror of 仅观看: only the pad, the picture from a capture card.
         VRow {
@@ -140,21 +182,26 @@ DialogLayer {
                   : qsTr("PS5 的 HDMI 接了采集卡时，可以只用远程游玩传手柄、画面用采集卡原画（可 4K/HDR），也方便再串流给掌机")
             VButton { objectName: "ps5-open-capture"; text: qsTr("采集卡设置"); ghost: true; onClicked: dialogHost.open("capture") }
         }
-        VRow {
-            label: qsTr("陀螺仪")
-            hint: veyra.ps5.controller ? (veyra.ps5.gyro ? qsTr("手柄支持陀螺仪") : qsTr("手柄没有陀螺仪")) : qsTr("连接串流及电脑手柄后可校准")
-            VButton { text: veyra.ps5.calibrating ? qsTr("校准中…") : qsTr("校准"); ghost: true; onClicked: veyra.ps5Calibrate() }
+        GyroCalibrationRow {
+            controllerConnected: !!veyra.ps5.controller
+            gyroAvailable: !!veyra.ps5.gyro
+            calibrating: !!veyra.ps5.calibrating
+            onCalibrate: veyra.ps5Calibrate()
         }
     }
-    DialogSection { text: qsTr("登录 PIN") }
+    readonly property var loginPrompt: veyra.ps5LoginPrompt || ({})
+    readonly property bool loginRequested: !!loginPrompt.requestId && !loginPrompt.controlOnly
+    DialogSection { visible: ps5Dialog.loginRequested; text: qsTr("登录 PIN") }
     DialogGroup {
+        visible: ps5Dialog.loginRequested
         VRow {
             label: qsTr("PS5 提示时填写")
-            hint: qsTr("不是 8 位配对码")
-            RowLayout {
-                spacing: 6
-                DialogTextField { id: loginPin; implicitWidth: 120 }
-                VButton { text: qsTr("提交"); ghost: true; onClicked: { veyra.ps5SendLoginPin(loginPin.text); loginPin.text = "" } }
+            hint: loginPin.feedback || qsTr("不是 8 位配对码")
+            Ps5LoginPinField {
+                id: loginPin
+                backend: veyra
+                prompt: ps5Dialog.loginRequested ? ps5Dialog.loginPrompt : ({})
+                active: ps5Dialog.shown && ps5Dialog.loginRequested
             }
         }
     }

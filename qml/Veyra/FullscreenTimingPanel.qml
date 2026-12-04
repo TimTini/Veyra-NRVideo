@@ -8,6 +8,7 @@ Rectangle {
     readonly property bool videoCover: true
     readonly property real coverRadius: radius
     property bool expanded: true
+    property bool telemetryAvailable: true
     property real maximumHeight: 600
     signal closeRequested()
     height: Math.min(panel.maximumHeight, body.implicitHeight + 22)
@@ -42,20 +43,23 @@ Rectangle {
                 }
             }
             Text {
-                text: veyra.submitFpsLabel + " " + (veyra.submitFpsKnown ? veyra.submitFps.toFixed(1) + " FPS" : "—")
+                text: panel.telemetryAvailable ? veyra.submitFpsLabel + " " + (veyra.submitFpsKnown ? veyra.submitFps.toFixed(1) + " FPS" : "—") : ""
                 color: Theme.t1
                 font.family: Theme.fontMono
                 font.pixelSize: Theme.fsSmall
             }
-            ProPerfOrbs {
+            Loader {
                 Layout.alignment: Qt.AlignHCenter
                 visible: panel.expanded
-                size: Math.max(32, Math.min(44, (body.width - 40) / 3))
-                spacing: 6
+                active: panel.telemetryAvailable
+                sourceComponent: ProPerfOrbs {
+                    size: Math.max(32, Math.min(44, (body.width - 40) / 3))
+                    spacing: 6
+                }
             }
             Text {
                 visible: panel.expanded
-                text: veyra.stageBudgetMs > 0 ? qsTr("源帧预算 %1 ms").arg(veyra.stageBudgetMs.toFixed(2)) : qsTr("源帧预算 —")
+                text: panel.telemetryAvailable && veyra.stageBudgetMs > 0 ? qsTr("源帧预算 %1 ms").arg(veyra.stageBudgetMs.toFixed(2)) : qsTr("源帧预算 —")
                 color: Theme.t2
                 font.family: Theme.fontMono
                 font.pixelSize: Theme.fsSmall

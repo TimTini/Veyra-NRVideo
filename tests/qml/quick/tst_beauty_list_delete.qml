@@ -38,6 +38,8 @@ Item {
         property string performanceNotice: ""
         property int nrReuseMode: 0
         property int nodeMode: 0
+        property int selectedNrLayer: -1
+        property int selectedColourLayer: -1
         property bool chainValid: true
         property bool sourceActive: false
         property bool fgEnabled: false
@@ -71,6 +73,7 @@ Item {
         function initTestCase() { oldMotion=Theme.reduced;Theme.reduced=false;wait(80) }
         function cleanupTestCase() { Theme.reduced=oldMotion }
         function init() {
+            page.y=0
             backend.reset(2)
             findChild(page,"list-beauty-stage").open=true
             wait(650)
@@ -95,6 +98,12 @@ Item {
             backend.beautyLayers=[Object.assign({},backend.beautyLayers[0],{enabled:data.enabled})]
             const button=findChild(page,"beauty-card-delete-1")
             verify(button);verify(button.visible);verify(button.width>0)
+            // The window is capped at the screen height (1421 px on a 1440p
+            // display) while the fixture is 1800 px: lift the page so the button
+            // is inside the window, or the click lands nowhere.
+            const overflow=button.mapToItem(null,0,button.height).y+40-fixture.Window.height
+            if(overflow>0){page.y=-overflow;wait(30)}
+            verify(button.mapToItem(null,0,button.height).y<=fixture.Window.height)
             mouseClick(button)
             compare(backend.beautyLayers.length,0)
             compare(backend.removed[0],4)
@@ -106,6 +115,19 @@ Item {
             wait(400)
             compare(backend.beautyLayers.length,2)
             fuzzyCompare(findChild(page,"beauty-card-1").opacity,1,.001)
+        }
+        function test_processing_order_opens_collapsed_groups() {
+            const beauty = findChild(page, "list-beauty-stage")
+            const nr = findChild(page, "list-nr-stage")
+            beauty.open = false
+            nr.open = false
+            backend.chain = [{type:"beauty", index:4, label:"Beauty", enabled:true},
+                             {type:"nr", index:1, label:"NR", enabled:true}]
+            page.locateNode(backend.chain[0])
+            verify(beauty.open)
+            page.locateNode(backend.chain[1])
+            verify(nr.open)
+            backend.chain = []
         }
     }
 }

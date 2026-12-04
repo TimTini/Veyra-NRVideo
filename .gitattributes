@@ -4,4 +4,5 @@
 scripts/remoteplay/patches/*.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab
 # A single space is a required empty context line in unified diff syntax.
 scripts/ffmpeg/*.patch text eol=lf whitespace=-blank-at-eol
+scripts/macos/*.sh text eol=lf
 third_party/lmxxf/*.patch text eol=lf whitespace=-blank-at-eol

@@ -9,8 +9,9 @@ Rectangle {
     visible: veyra.hasSource && !veyra.isCapture && veyra.duration > 0
     enabled: veyra.running
     property real menuBottomLimit: -1
+    property bool showPitchHint: true
     readonly property bool menuOpen: rateMenu.visible || customRate.visible
-    color: hover.hovered ? Qt.rgba(1, 1, 1, 0.10) : "transparent"
+    color: hover.hovered ? Theme.tint(0.10) : "transparent"
     readonly property string rateLabel: Number(veyra.playbackRate || 1).toFixed(2).replace(/\.?0+$/, "") + "×"
     Text {
         anchors.centerIn: parent
@@ -35,5 +36,5 @@ Rectangle {
             else veyra.playbackRate = o.rate
         }
     }
-    PlaybackRateDialog { id: customRate; objectName: control.objectName + "-custom" }
+    PlaybackRateDialog { id: customRate; objectName: control.objectName + "-custom"; showPitchHint: control.showPitchHint }
 }

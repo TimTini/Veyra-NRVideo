@@ -49,8 +49,10 @@ Item {
             mouseClick(button("check")); compare(profile.checks, 1)
             compare(profile.repairs, 0)
             verify(button("repair").visible); verify(!button("restore").visible)
+            verify(waitForPolish(fixture.Window.window))
             mouseClick(button("repair")); compare(profile.repairs, 1)
             verify(!button("repair").visible); verify(button("restore").visible)
+            verify(waitForPolish(fixture.Window.window))
             mouseClick(button("restore")); compare(profile.restores, 1)
         }
         function test_busy_prevents_repeated_actions() {

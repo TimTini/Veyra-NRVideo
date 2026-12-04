@@ -25,12 +25,18 @@ Item {
         ]
         onActionTriggered: label => host.choice = label
         DialogTextField { implicitWidth: 485; text: "192.168.1.1" }
+        DialogGroup { id: firstCard; Item { implicitHeight: 30 } }
+        DialogSection { visible: false; text: "Video" }
+        DialogGroup { id: secondCard; Item { implicitHeight: 30 } }
         Item { implicitHeight: 510 }
     }
 
     TestCase {
         name: "DialogLayout"
         when: windowShown
+        function test_adjacent_groups_have_gap() {
+            tryVerify(() => secondCard.y - firstCard.y - firstCard.height >= 6)
+        }
 
         function test_controls_inside_window_data() {
             return [

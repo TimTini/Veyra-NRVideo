@@ -9,6 +9,15 @@
 - 公开发行版本仍为 2.1.9。本地整合记录见 [当前状态](docs/CURRENT_STATUS.md) 和 WORKLOG。11月17日虚拟摄像机附加包的既有发布记录见WORKLOG；八项PR已按先前授权推送；当前PS5截图修复不新增push/Release/代发消息或关机授权。
 - 先读[当前状态](docs/CURRENT_STATUS.md)、[开发验证](docs/DEVELOPMENT.md)、任务对应计划/记录及[WORKLOG](docs/WORKLOG.md)，按需查[历史索引](docs/history/INDEX.md)。不要重新执行旧Loop、STOP、控制哈希或旧UI-only scope guard来阻塞后续已授权工作。
 
+## Quy trình merge bản phát hành upstream vào main local
+
+1. Giữ `main` ở bản đã kiểm chứng. Làm từng nhóm thay đổi có thể kiểm thử độc lập trên nhánh ngắn hạn, commit cả tệp mới và merge sớm khi đạt. Khi có thay đổi dở dang, kiểm tra cả tệp chưa được Git theo dõi. Nếu cần đưa chúng vào bản build, lưu snapshot có tên và đối chiếu nội dung trước khi tích hợp.
+2. Fetch tag phát hành từ upstream chính thức. Đối chiếu commit của tag và phiên bản trong `CMakeLists.txt` tại tag. Tạo worktree riêng với nhánh tích hợp từ `main` local hiện tại, ví dụ `codex/integrate-v2.2.4`. Có thể xem trước xung đột bằng `git merge-tree --write-tree HEAD <tag>` rồi merge đúng tag.
+3. Trong mỗi clone, đặt `git config --local rerere.enabled true` và `git config --local rerere.autoupdate false`. Khi Git dùng lại lời giải cũ, đọc diff, đối chiếu hai phía và kiểm tra hành vi trước khi tự stage từng tệp đã xử lý.
+4. Giữ các hành vi riêng của fork khi xử lý xung đột: tắt updater trong ứng dụng, giới hạn dịch ở loopback, khôi phục cấu hình capture đã kết nối và duy trì QML dùng chung với macOS. Khi sửa hành vi riêng của macOS, ưu tiên component hoặc backend macOS nếu phù hợp.
+5. Build đúng target và cấu hình được yêu cầu từ commit tích hợp. Chạy test liên quan, mở chính EXE Windows vừa build bằng profile thử riêng và phát một clip ngắn. Kiểm tra log tải QML, giải mã, hiển thị và thoát. Ghi commit, phiên bản, đường dẫn bản build và kết quả vào nhật ký.
+6. Trong checkout của `main`, dùng `git merge --ff-only <commit-đã-kiểm-chứng>`. Nếu `main` đã tiến thêm và không thể fast-forward, tích hợp phần mới trên nhánh thử rồi build và kiểm lại. Cuối cùng đối chiếu HEAD của `main` với commit đã build, kiểm tra ancestry của tag và snapshot được yêu cầu, rồi kiểm tra trạng thái working tree.
+
 ## 工作纪律
 
 1. 不说谎，不迎合；把事实、推断、历史结果、本次测试和用户反馈分开。提交FPS不是物理刷新率或屏幕端到端延迟，未测硬件不宣称通过。交付前做对抗式自审。
@@ -38,6 +47,7 @@
 - 正常增强/视频导出不得新增像素回读、逐pass CPU fence等待或无界队列。虚拟摄像机是已明确授权的兼容输出边界：开启时才运行GPU NV12转换/有界异步回读及共享队列，不使渲染线程等待消费者；摄像机视频与音频单独处理，XeSS显示端生成帧不冒充图内输出。
 - Guidance遵守current→previous、post-SR workingExtent像素单位，低置信度衰减；depth/confidence格式、资源状态和NGX参数沿用既有合同。
 - RAII与逆序释放、受限绝对路径加载、HRESULT/NGX错误、尺寸/格式及GPU计时日志保持。Smooth Motion由用户自行管理，不改驱动，不把其生成帧冒充软件录制输出。
+- **AMD VFG 与 NVIDIA VFG 严禁混用（永久规则）**：AMD 显卡（`VendorId == 0x1002`）专属 DirectML + HLSL 补帧后端（`FrameGenerationBackend::AmdVfg` / `pipeline::VfgAmdDmlBackend` / `HardwareEffect::AmdVfg`）仅限 AMD 显卡使用；NVIDIA 显卡（`VendorId == 0x10DE`）必须继续维持原版原生 CUDA VFG（`FrameGenerationBackend::Vfg` / `pipeline::VfgBackend` / `HardwareEffect::Vfg`）。严禁将 NVIDIA 显卡路由、回退或混用到 DirectML VFG，亦严禁在 AMD 显卡上调用原生 CUDA VFG；五层门控（`EffectAvailability` / UI 能力扫描 / `GraphDescription` & `ExportFeaturePolicy` / `EnhanceGraph::initAmdVfg` / `VfgAmdDmlBackend::initialize`）不得削弱或绕过。详见 `docs/AMD_VFG_DML_2026-12-02.md`。
 
 ## 来源、运行组件与交付
 

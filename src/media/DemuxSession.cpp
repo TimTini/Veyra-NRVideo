@@ -392,6 +392,7 @@ bool DemuxSession::openContext(std::wstring* error, bool initial) {
     std::string name = utf8(path_);
     if (network_) {
         networkMediaOptions(&options);
+        networkProtocolWhitelist(&options, path_);
         // Site headers and UA go through the shared helper, so the demuxer and the
         // audio pipeline cannot drift apart on how they are spelled.
         networkMediaHeaders(&options, settings_.requestHeaders, settings_.userAgent);
@@ -1443,14 +1444,8 @@ void DemuxSession::doSeek() {
                 break;
             }
         }
-        // -1 below means "all streams", so the timestamp must be in AV_TIME_BASE
-        // (microseconds), not the video stream's time base.
-        const int64_t ts = target + startTimeUs_;
         irq_->arm(kConnectTimeoutMs + kReadTimeoutVodMs);
-        // All streams: the enhancement layer (a second video stream) has to move
-        // with the base stream or the PTS pairing breaks after every seek.
-        (void)videoIndex_;
-        const int result = av_seek_frame(context_, -1, ts, AVSEEK_FLAG_BACKWARD);
+        const int result = seekMediaInput(*context_, target, startTimeUs_);
         irq_->disarm();
         ok = result >= 0;
         if (!ok) {

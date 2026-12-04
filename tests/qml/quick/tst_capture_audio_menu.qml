@@ -23,6 +23,14 @@ Item {
 
     Item { id: anchor; x: 220; y: 300; width: 28; height: 28 }
     PlayerAudioMenu { id: menu; backend: bridge }
+    QtObject {
+        id: card
+        property string sourceKind: "capture"
+        property bool activeCaptureMonitor: true
+        property var preferences: ({captureAudioMonitor: false})
+        function setActiveCaptureMonitor(enabled) { activeCaptureMonitor = enabled }
+    }
+    PlayerAudioMenu { id: cardMenu; backend: card }
     SignalSpy { id: settingsSpy; target: menu; signalName: "settingsRequested" }
 
     TestCase {
@@ -74,6 +82,15 @@ Item {
             compare(bridge.preferences.captureAudioMonitor, false)
             compare(bridge.writes, 2)
             compare(bridge.selectedAudioTrack, -1)
+        }
+
+        function test_capture_profile_owns_live_menu_switch() {
+            verify(!cardMenu.monitorOff)
+            cardMenu.picked(0, cardMenu.items[0])
+            verify(cardMenu.monitorOff)
+            cardMenu.picked(0, cardMenu.items[0])
+            verify(card.activeCaptureMonitor)
+            compare(card.preferences.captureAudioMonitor, false)
         }
 
         function test_trackless_capture_opens_audio_settings() {

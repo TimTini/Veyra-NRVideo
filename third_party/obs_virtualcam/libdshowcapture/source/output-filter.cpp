@@ -446,9 +446,13 @@ bool OutputPin::AllocateBuffers(IPin *target, bool connecting)
 	int cx = vih->bmiHeader.biWidth;
 	int cy = vih->bmiHeader.biHeight;
 
-	bufSize = SampleBytes(cx, cy, VFormatBits(curVFormat));
-	if (!bufSize)
+	WORD bits = VFormatBits(curVFormat);
+	/* Veyra 2026-11-24: the consumer chooses cx/cy; size them in 64 bits and
+	   refuse what a sample buffer (long) cannot hold. */
+	const long long bytes = (long long)cx * cy * bits / 8;
+	if (cx <= 0 || cy <= 0 || bytes <= 0 || bytes > 0x7fffffffLL)
 		return false;
+	bufSize = (size_t)bytes;
 
 	ALLOCATOR_PROPERTIES props;
 
@@ -560,10 +564,8 @@ bool OutputPin::LockSampleData(unsigned char **ptr)
 	if (FAILED(hr))
 		return false;
 	/* Veyra: the frame is written at the full format size. */
-	if (!sample || sample->GetSize() < (long)bufSize) {
-		DiscardSampleData();
+	if (sample->GetSize() < (long)bufSize)
 		return false;
-	}
 
 	if (FAILED(sample->SetActualDataLength((long)bufSize)))
 		return false;

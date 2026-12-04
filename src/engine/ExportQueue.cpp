@@ -1,4 +1,5 @@
 #include "veyra/engine/ExportQueue.h"
+#include "veyra/engine/ExportFilename.h"
 #include <algorithm>
 #include <filesystem>
 #include <format>
@@ -71,13 +72,12 @@ bool ExportQueue::start(const std::wstring& directory,EnhancementSettings settin
         item.batch=batch_;item.frozen=settings;item.hevc=hevc;item.rate=rate;
         item.state=ExportItemState::Queued;item.progress=0;item.note.clear();
         if(item.output.empty()){
-            const auto stem=std::filesystem::path(item.input).stem().wstring()+L"_veyra";
             const auto ext=item.media.container==ExportContainer::Matroska?L".mkv":L".mp4";
-            for(unsigned suffix=0;;++suffix){
-                auto candidate=std::filesystem::path(directory)/(stem+(suffix?std::format(L" ({})",suffix):L"")+ext);
+            auto output=nextExportPath(directory,item.input,ext,[&](const auto& candidate){
                 const auto used=std::any_of(reserved.begin(),reserved.end(),[&](const auto& path){return _wcsicmp(path.c_str(),candidate.c_str())==0;});
-                if(!used&&!std::filesystem::exists(candidate,ec)){item.output=candidate.wstring();reserved.push_back(candidate);break;}
-            }
+                return used||std::filesystem::exists(candidate,ec);
+            });
+            item.output=output.wstring();reserved.push_back(output);
         }
         // Re-probe at Start: the source may have changed since it was added.
         ++item.revision;

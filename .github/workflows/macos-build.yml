@@ -1,0 +1,57 @@
+name: macOS build
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'CMakeLists.txt'
+      - 'apps/veyra-macos/**'
+      - 'qml/**'
+      - 'i18n/**'
+      - 'include/**'
+      - 'src/ui/**'
+      - 'src/engine/ExportStreams.cpp'
+      - 'tests/macos/**'
+      - 'tests/unit/ExportTimelineTests.cpp'
+      - 'tests/remoteplay/**'
+      - 'src/remoteplay/**'
+      - 'cmake/**'
+      - 'scripts/macos/**'
+      - 'scripts/remoteplay/**'
+      - '.github/workflows/macos-build.yml'
+  pull_request:
+    paths:
+      - 'CMakeLists.txt'
+      - 'apps/veyra-macos/**'
+      - 'qml/**'
+      - 'i18n/**'
+      - 'include/**'
+      - 'src/ui/**'
+      - 'src/engine/ExportStreams.cpp'
+      - 'tests/macos/**'
+      - 'tests/unit/ExportTimelineTests.cpp'
+      - 'tests/remoteplay/**'
+      - 'src/remoteplay/**'
+      - 'cmake/**'
+      - 'scripts/macos/**'
+      - 'scripts/remoteplay/**'
+      - '.github/workflows/macos-build.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
+        with:
+          persist-credentials: false
+      - name: Install build tools
+        run: brew install uv python@3.14 dav1d opus openssl@3
+      - name: Build and run CTest
+        run: |
+          mkdir -p work
+          archive=FFmpeg-9.0.1-slices256-dav1d-zlib-source.zip
+          curl --fail --location --retry 3 "https://github.com/Likely7/Veyra-NRVideo/releases/download/v2.0.7-sources/$archive" -o "work/$archive"
+          bash scripts/macos/build.sh "work/$archive"
+      - name: Check media exports
+        run: work/port/tools/bin/python tests/macos/media_smoke.py work/build/apps/veyra-macos/Veyra.app --ffprobe work/port/ffmpeg/bin/ffprobe --work work/checks

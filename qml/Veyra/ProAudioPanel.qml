@@ -7,6 +7,7 @@ import QtQuick.Effects
 
 ColumnLayout {
     id: audioCol
+    property bool portable: false
     Layout.fillWidth: true
     spacing: 6
     VGroup {
@@ -23,6 +24,7 @@ ColumnLayout {
         VRow {
             label: qsTr("静音")
             VSwitch {
+                objectName: "pro-mute"
                 checked: veyra.muted
                 onToggled: checked => veyra.muted = checked
             }
@@ -30,38 +32,48 @@ ColumnLayout {
         VRow {
             visible: veyra.sourceKind === "capture"
             label: qsTr("本机音频监听")
-            hint: qsTr("关闭后仍可录制和保存回放；本机不播放采集声音")
+            hint: audioCol.portable ? "" : qsTr("关闭后仍可录制和保存回放；本机不播放采集声音")
             VSwitch {
                 objectName: "pro-capture-audio-monitor"
-                checked: veyra.preferences.captureAudioMonitor !== false
-                onToggled: v => veyra.setPreference("captureAudioMonitor", v)
+                checked: audioCol.portable ? veyra.activeCaptureMonitor : veyra.preferences.captureAudioMonitor !== false
+                onToggled: v => {
+                    if (audioCol.portable) veyra.setActiveCaptureMonitor(v)
+                    else veyra.setPreference("captureAudioMonitor", v)
+                }
             }
         }
         VRow {
+            visible: !audioCol.portable
             label: qsTr("声音同步")
-            hint: veyra.audioSyncMode === 0 ? (veyra.audioSyncLive ? qsTr("软件估算补偿 ") + veyra.audioCompensationMs.toFixed(0) + " ms" : qsTr("自动估算 · 采集卡 / PS5 实时输入时生效"))
+            hint: audioCol.portable ? "" : veyra.audioSyncMode === 0 ? (veyra.audioSyncLive ? qsTr("软件估算补偿 ") + veyra.audioCompensationMs.toFixed(0) + " ms" : qsTr("自动估算 · 采集卡 / PS5 实时输入时生效"))
                   : veyra.audioSyncMode === 1 ? qsTr("手动偏移 · 实时输入时生效") : qsTr("关闭补偿")
             VSeg {
                 options: [{ id: "0", label: qsTr("自动估算") }, { id: "1", label: qsTr("手动") }, { id: "2", label: qsTr("关闭", "off") }]
-                current: String(veyra.audioSyncMode)
+                current: audioCol.portable ? "" : String(veyra.audioSyncMode)
                 onPicked: id => veyra.audioSyncMode = Number(id)
             }
         }
         VRow {
+            visible: !audioCol.portable
             label: qsTr("音频偏移")
             hint: qsTr("正值延后音频")
-            value: veyra.audioOffsetMs + " ms"
+            value: audioCol.portable ? "" : veyra.audioOffsetMs + " ms"
             VSlider {
                 implicitWidth: 150
                 center: true
-                from: -250; to: 250; value: veyra.audioOffsetMs; enabledControl: veyra.audioSyncMode === 1
+                from: -250; to: 250; value: audioCol.portable ? 0 : veyra.audioOffsetMs; enabledControl: veyra.audioSyncMode === 1
                 onMoved: value => veyra.audioOffsetMs = Math.round(value)
             }
         }
+        Loader {
+            active: audioCol.portable
+            Layout.fillWidth: true
+            sourceComponent: AudioOutputRow {}
+        }
     }
-    VEyebrow { text: qsTr("音轨") }
+    VEyebrow { visible: !audioCol.portable || veyra.audioTracks.length > 0; text: qsTr("音轨") }
     Text {
-        visible: veyra.audioTracks.length === 0
+        visible: !audioCol.portable && veyra.audioTracks.length === 0
         text: qsTr("当前源没有可选音轨。")
         color: Theme.t3
         font.family: Theme.fontUi

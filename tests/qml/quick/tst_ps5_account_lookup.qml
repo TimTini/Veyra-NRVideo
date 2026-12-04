@@ -13,8 +13,12 @@ Item {
         property var ps5Profiles: [{id:"saved.dat",label:"My PS5"}]
         property var ps5Control: ({available:false,enabled:false})
         property int lookups: 0
+        property int connects: 0
+        property int calibrations: 0
+        function ps5Connect() { ++connects; return false }
         function ps5Load() {}
         function ps5OpenAccountChecker() { ++lookups }
+        function ps5Calibrate() { ++calibrations }
         function ps5Set(key,value) { const next=Object.assign({},ps5);next[key]=value;ps5=next }
     }
     Item {
@@ -42,11 +46,34 @@ Item {
             compare(backend.ps5.host,"192.168.1.2")
             compare(backend.ps5.profile,"saved.dat")
         }
+        function test_apply_settings_reconnect() {
+            backend.ps5Set("active",true)
+            tryCompare(panel.primaryAction,"text",qsTr("应用设置并重连"))
+            backend.connects=0
+            mouseClick(panel.primaryAction)
+            compare(backend.connects,1)
+            backend.ps5Set("active",false)
+            tryCompare(panel.primaryAction,"text",qsTr("连接"))
+        }
         function test_pasted_id_uses_existing_pairing_field() {
             const field=findChild(panel,"ps5-account-id")
             verify(field);field.edited("123456789012345678")
             compare(backend.ps5.account,"123456789012345678")
             compare(backend.ps5.profile,"saved.dat")
+        }
+        function test_controller_controls_forward_actions() {
+            const touchpad=findChild(panel,"ps5-touchpad-press-only")
+            const gyro=findChild(panel,"ps5-gyro-calibrate")
+            verify(touchpad);verify(gyro)
+            backend.ps5Set("viewOnly",false)
+            touchpad.toggled(true)
+            compare(backend.ps5.touchpadPressOnly,true)
+            backend.ps5Set("viewOnly",true)
+            compare(touchpad.enabled,false)
+            backend.ps5Set("viewOnly",false)
+            backend.calibrations=0
+            gyro.clicked()
+            compare(backend.calibrations,1)
         }
         function texts(item,result) {
             if(item.text!==undefined)result.push(String(item.text))

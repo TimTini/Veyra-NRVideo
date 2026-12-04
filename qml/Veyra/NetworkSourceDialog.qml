@@ -6,12 +6,13 @@ import QtQuick.Layouts
 DialogLayer {
     id: networkDialog
     objectName: "network-dialog"
+    property bool timeshiftAvailable: true
     key: "network"
     glyph: "cast"
     title: qsTr("播放地址")
     sub: qsTr("直接打开 HTTP、HTTPS、RTSP、RTP 或 UDP 视频流")
     dialogWidth: 640
-    onShownChanged: if (shown) Qt.callLater(() => {
+    onOpened: Qt.callLater(() => {
         if (networkDialog.shown) networkAddress.focusEditor()
     })
     actions: [{label:qsTr("取消")},{label:qsTr("打开"),primary:true,icon:"play"}]
@@ -34,6 +35,7 @@ DialogLayer {
         font.pixelSize: 12
     }
     VRow {
+        visible: networkDialog.timeshiftAvailable
         label: qsTr("直播时移")
         hint: qsTr("保留最近的直播内容。最多使用 256 MiB 内存，高码率时可回看时间会缩短。")
         VSeg {

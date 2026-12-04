@@ -1,5 +1,9 @@
 #include "veyra/ui/UiLanguage.h"
+#ifdef __APPLE__
+#include "veyra/platform/MacMediaLog.h"
+#else
 #include "veyra/Log.h"
+#endif
 
 #include <QCoreApplication>
 #include <QFile>

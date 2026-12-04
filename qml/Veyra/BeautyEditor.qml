@@ -17,6 +17,7 @@ ColumnLayout {
     property var detection: ({quality: 1, maxFaces: 4, stability: 0.5})
     property string status: ""
     property bool showDetection: true
+    property bool skinOnly: false
     property bool detectionOnly: false
     property string namePrefix: "beauty"
     signal edited(string key, double amount)
@@ -57,11 +58,13 @@ ColumnLayout {
         spacing: 6
         Text {
             Layout.fillWidth: true
-            text: qsTr("人脸原画保护：按人脸轮廓混回本帧原画（没有经过任何效果）。磨皮：柔化皮肤，眼睛、眉毛和嘴唇不参与。两项可分别开关。")
+            text: editor.skinOnly ? qsTr("全部肤色：不依赖人脸识别，画面中所有肤色区域都会处理")
+                : qsTr("人脸原画保护：按人脸轮廓混回本帧原画（没有经过任何效果）。磨皮：柔化皮肤，眼睛、眉毛和嘴唇不参与。两项可分别开关。")
             color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 11; wrapMode: Text.WordWrap
         }
         VRow {
             label: qsTr("预设")
+            visible: !editor.skinOnly
             hint: qsTr("一键设定开关和数值，肤色范围与人脸识别保持不变")
             VSelect {
                 objectName: editor.namePrefix + "-preset"
@@ -75,6 +78,7 @@ ColumnLayout {
         // --- 人脸原画保护 ------------------------------------------------
         VRow {
             label: qsTr("人脸原画保护")
+            visible: !editor.skinOnly
             hint: qsTr("例如调色或增强后脸色不自然时，让人脸回到原画")
             VSwitch {
                 objectName: editor.namePrefix + "-restore"
@@ -110,6 +114,7 @@ ColumnLayout {
         // --- 磨皮 --------------------------------------------------------
         VRow {
             label: qsTr("磨皮")
+            visible: !editor.skinOnly
             hint: qsTr("在原画保护之后执行")
             VSwitch {
                 objectName: editor.namePrefix + "-smooth"
@@ -146,7 +151,7 @@ ColumnLayout {
         VRow {
             label: qsTr("磨皮范围")
             hint: qsTr("全部肤色：不依赖人脸识别，画面中所有肤色区域都会处理")
-            visible: editor.smoothOn
+            visible: editor.smoothOn && !editor.skinOnly
             VSeg {
                 objectName: editor.namePrefix + "-scope"
                 options: [{id: "0", label: qsTr("仅人脸")}, {id: "1", label: qsTr("全部肤色")}]
@@ -170,11 +175,11 @@ ColumnLayout {
         PercentRow {
             key: "minConfidence"; label: qsTr("人脸置信度"); from: 0.3; to: 0.95; defaultValue: 0.6
             hint: qsTr("低于它的人脸不算；误识别时调高")
-            visible: editor.restoreOn || editor.smoothOn
+            visible: !editor.skinOnly && (editor.restoreOn || editor.smoothOn)
         }
         VRow {
             label: qsTr("显示遮罩")
-            hint: qsTr("蓝色为原画保护区域，品红为磨皮区域；导出时自动关闭")
+            hint: editor.skinOnly ? "" : qsTr("蓝色为原画保护区域，品红为磨皮区域；导出时自动关闭")
             visible: editor.restoreOn || editor.smoothOn
             VSwitch {
                 objectName: editor.namePrefix + "-showMask"

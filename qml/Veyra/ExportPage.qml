@@ -6,6 +6,9 @@ import "ExportLayout.js" as ExportLayout
 
 VPage {
     id: root
+    objectName: "export-page"
+    readonly property bool mediaOnly: typeof vyPortableVideo !== "undefined" && vyPortableVideo
+    onExportKindChanged: if (mediaOnly) veyra.exportKind = exportKind
     signal requestPage(string page)
     property string exportKind: "video"
     property int compactTab: 0
@@ -24,6 +27,7 @@ VPage {
         if (compact) compactTab = 1
         Qt.callLater(() => veyra.previewExportItem(id))
     }
+    component CodecRow: VRow { label: qsTr("视频编码"); VSeg { objectName: "export-codec"; options: [{id: "0", label: "H.264"}, {id: "1", label: "HEVC"}]; current: veyra.exportHevc ? "1" : "0"; onPicked: id => veyra.exportHevc = id === "1" } }
     component Note: Text {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
@@ -59,7 +63,7 @@ VPage {
             id: choicesPopup
             parent: Overlay.overlay
             width: choice.width
-            height: Math.min(list.contentHeight + 8, Math.max(40, root.height - 16), 320)
+            height: Math.min((opened ? list.contentHeight : choice.options.length * 32) + 8, Math.max(40, root.height - 16), 320)
             padding: 4
             onAboutToShow: {
                 const point = choice.mapToItem(parent, 0, choice.height + 4)
@@ -180,7 +184,9 @@ VPage {
                         Text { Layout.fillWidth: true; text: row.duration > 0 ? veyra.formatTime(row.duration) : ""; color: Theme.t3; font.pixelSize: 10 }
                     }
                     VButton {
+                        objectName: "export-retry-" + row.index
                         visible: row.state === "failed"
+                        Accessible.name: qsTr("重试")
                         ghost: true; text: "↻"; onClicked: veyra.exportQueueModel.retryItem(row.itemId)
                     }
                     VButton {
@@ -243,21 +249,34 @@ VPage {
                 width: Math.max(1, settingsScroll.availableWidth - settingsBar.width - 2)
                 spacing: 10
                 VH2 { text: qsTr("输出设置"); font.pixelSize: 14 }
-                VRow { label: qsTr("类型"); VSeg { options: [{id: "video", label: qsTr("视频")}, {id: "image", label: qsTr("图片")}]; current: root.exportKind; onPicked: id => root.exportKind = id } }
+                VRow { label: qsTr("类型"); VSeg { options: [{id: "video", label: qsTr("视频")}, {id: "image", label: qsTr("图片")}].concat(root.mediaOnly ? [{id: "audio", label: qsTr("音频")}] : []); current: root.exportKind; onPicked: id => root.exportKind = id } }
+                Loader {
+                    Layout.fillWidth: true
+                    active: root.mediaOnly
+                    sourceComponent: VRow {
+                        label: qsTr("格式")
+                        Choice {
+                            objectName: "export-media-format"
+                            options: veyra.outputFormats
+                            selected: veyra.outputFormat
+                            onPicked: id => veyra.outputFormat = id
+                        }
+                    }
+                }
                 VGroup {
-                    visible: root.exportKind === "video"
-                    VRow { label: qsTr("封装"); VSeg { objectName: "export-container"; options: [{id: "0", label: "MP4"}, {id: "1", label: "MKV"}]; current: String(veyra.exportContainer); onPicked: id => veyra.exportContainer = Number(id) } }
-                    VRow { label: qsTr("视频编码"); VSeg { options: [{id: "0", label: "H.264"}, {id: "1", label: "HEVC"}]; current: veyra.exportHevc ? "1" : "0"; onPicked: id => veyra.exportHevc = id === "1" } }
+                    visible: root.exportKind === "video" && (!root.mediaOnly || veyra.outputFormat === "mp4")
+                    VRow { visible: !root.mediaOnly; label: qsTr("封装"); VSeg { objectName: "export-container"; options: [{id: "0", label: "MP4"}, {id: "1", label: "MKV"}]; current: String(veyra.exportContainer); onPicked: id => veyra.exportContainer = Number(id) } }
+                    CodecRow {}
                     VRow {
                         label: qsTr("分辨率")
                         Choice {
                             objectName: "export-resolution"
-                            options: [{id: "-1", label: qsTr("跟随增强预设")}, {id: "0", label: qsTr("源尺寸")}, {id: "1", label: "2K"}, {id: "2", label: "4K"}, {id: "4", label: "5K"}, {id: "5", label: "6K"}, {id: "6", label: "7K"}, {id: "3", label: "8K"}]
+                            options: [{id: "-1", label: qsTr("跟随增强预设")}, {id: "0", label: qsTr("源尺寸")}, {id: "1", label: "2K"}, {id: "2", label: "4K"}, {id: "4", label: "5K"}, {id: "5", label: "6K"}, {id: "6", label: "7K"}, {id: "3", label: "8K"}].filter(option => !root.mediaOnly || option.id !== "-1")
                             selected: String(veyra.exportSrTargetIndex)
                             onPicked: id => veyra.exportSrTargetIndex = Number(id)
                         }
                     }
-                    VRow { label: qsTr("质量策略"); VSeg { options: [{id: "0", label: "CBR"}, {id: "1", label: "VBR"}, {id: "2", label: "CQ"}]; current: String(veyra.exportRateControl); onPicked: id => veyra.exportRateControl = Number(id) } }
+                    VRow { label: qsTr("质量策略"); VSeg { objectName: "export-rate-control"; options: [{id: "0", label: "CBR"}, {id: "1", label: "VBR"}, {id: "2", label: "CQ"}]; current: String(veyra.exportRateControl); onPicked: id => veyra.exportRateControl = Number(id) } }
                     VRow {
                         visible: veyra.exportRateControl !== 2
                         label: qsTr("码率 Mbps")
@@ -286,20 +305,22 @@ VPage {
                         }
                     }
                     Note { text: veyra.exportRateControl === 2 ? qsTr("CQ 使用恒定质量；文件大小随画面复杂度变化。") : qsTr("目标码率 1–300 Mbps；VBR 的实际平均码率随画面复杂度变化。") }
-                    VRow { label: qsTr("增强预设"); Choice { options: veyra.presetChoices; selected: String((veyra.presetChoices.find(o => o.label === veyra.exportPresetName) || {id: "-1"}).id); onPicked: id => veyra.selectExportPreset(Number(id)) } }
+                    VRow { visible: !root.mediaOnly; label: qsTr("增强预设"); Choice { options: veyra.presetChoices; selected: String((veyra.presetChoices.find(o => o.label === veyra.exportPresetName) || {id: "-1"}).id); onPicked: id => veyra.selectExportPreset(Number(id)) } }
                 }
                 VGroup {
-                    visible: root.exportKind === "video"
+                    visible: root.exportKind !== "image"
                     Note { text: veyra.exportQueueModel.selectedId ? qsTr("所选文件的音轨与内嵌字幕") : qsTr("默认保留全部轨道；点击左侧文件可单独选择。") }
                     VRow {
+                        visible: !root.mediaOnly || root.exportKind === "video"
                         label: qsTr("音轨")
                         enabled: veyra.exportSelectionEditable
-                        Choice { options: [{id: "1", label: qsTr("保留全部")}, {id: "2", label: qsTr("选择轨道")}, {id: "3", label: qsTr("不保留")}]; selected: String(veyra.exportAudioPolicy); onPicked: id => veyra.setExportTrackPolicy(true, Number(id)) }
+                        Choice { objectName: "export-audio-policy"; options: [{id: "1", label: qsTr("保留全部")}, {id: "2", label: qsTr("选择轨道")}, {id: "3", label: qsTr("不保留")}]; selected: String(veyra.exportAudioPolicy); onPicked: id => veyra.setExportTrackPolicy(true, Number(id)) }
                     }
                     VRow {
+                        visible: !root.mediaOnly || root.exportKind === "video"
                         label: qsTr("内嵌字幕")
                         enabled: veyra.exportSelectionEditable
-                        Choice { options: [{id: "1", label: qsTr("保留全部")}, {id: "2", label: qsTr("选择轨道")}, {id: "3", label: qsTr("不保留")}]; selected: String(veyra.exportSubtitlePolicy); onPicked: id => veyra.setExportTrackPolicy(false, Number(id)) }
+                        Choice { objectName: "export-subtitle-policy"; options: [{id: "1", label: qsTr("保留全部")}, {id: "2", label: qsTr("选择轨道")}, {id: "3", label: qsTr("不保留")}]; selected: String(veyra.exportSubtitlePolicy); onPicked: id => veyra.setExportTrackPolicy(false, Number(id)) }
                     }
                     Repeater {
                         model: veyra.exportTracks
@@ -326,16 +347,16 @@ VPage {
                             Note { text: modelData.action; color: modelData.compatible ? Theme.t3 : Theme.err }
                         }
                     }
-                    Note { text: qsTr("音轨直接复制，不改变声道数。MKV 可保留 ASS 样式和字体；“保留全部”时当前封装装不下的轨道会跳过并提示，手动选中的轨道装不下会报错。") }
+                    Note { visible: !root.mediaOnly || root.exportKind === "audio"; text: root.mediaOnly ? qsTr("选择一条音轨，或取消选择以使用默认轨道。") : qsTr("音轨直接复制，不改变声道数。MKV 可保留 ASS 样式和字体；“保留全部”时当前封装装不下的轨道会跳过并提示，手动选中的轨道装不下会报错。") }
                 }
                 VGroup {
                     visible: root.exportKind === "image"
                     VButton { Layout.fillWidth: true; text: qsTr("导出当前画面"); enabled: veyra.hasSource && !veyra.imageBatchActive; onClicked: veyra.saveFrameDialog() }
-                    VButton { Layout.fillWidth: true; text: qsTr("批量处理图片…"); enabled: !veyra.imageBatchActive; onClicked: veyra.exportImagesDialog() }
+                    VButton { objectName: "export-images"; Layout.fillWidth: true; text: qsTr("批量处理图片…"); enabled: !veyra.imageBatchActive && (!root.mediaOnly || !veyra.exportRunning); onClicked: veyra.exportImagesDialog() }
                     Note { text: veyra.imageBatchStatus }
                     VButton { visible: veyra.imageBatchActive; text: qsTr("取消图片批次"); onClicked: veyra.cancelImageBatch() }
                 }
-                Note { visible: root.exportKind === "video"; text: qsTr("点击开始时冻结本批设置。") + (veyra.preferences.exportStopsPlayback !== false ? qsTr("开始导出时会关闭正在播放的内容，显卡全部留给导出。") : qsTr("导出期间可以继续预览其他文件，会和导出抢显卡。")) }
+                Note { visible: !root.mediaOnly && root.exportKind === "video"; text: qsTr("点击开始时冻结本批设置。") + (veyra.preferences.exportStopsPlayback !== false ? qsTr("开始导出时会关闭正在播放的内容，显卡全部留给导出。") : qsTr("导出期间可以继续预览其他文件，会和导出抢显卡。")) }
                 VRow { label: qsTr("导出时关闭正在播放的内容"); VSwitch { objectName: "export-stop-playback"; checked: veyra.preferences.exportStopsPlayback !== false; onToggled: v => veyra.setPreference("exportStopsPlayback", v) } }
                 VButton { objectName: "export-target"; Layout.fillWidth: true; iconName: "folder"; text: qsTr("选择保存目录…"); onClicked: veyra.chooseExportPath() }
                 Note { text: veyra.exportTarget; wrapMode: Text.WrapAnywhere }
@@ -360,11 +381,11 @@ VPage {
             RowLayout {
                 Layout.fillWidth: true; spacing: 6
                 Text { visible: root.compact; Layout.fillWidth: true; text: veyra.exportStatus; color: Theme.t2; elide: Text.ElideRight; font.pixelSize: 11 }
-                VButton { objectName: "export-start"; Layout.fillWidth: !root.compact; primary: !veyra.exportRunning; text: veyra.exportRunning ? (veyra.exportPaused ? qsTr("继续导出") : qsTr("暂停导出")) : qsTr("开始导出 ") + veyra.exportReadyCount + qsTr(" 项"); enabled: root.exportKind === "video" && (veyra.exportRunning || (veyra.exportReadyCount > 0 && (veyra.exportRateControl === 2 || bitrateEditor.acceptableInput))); onClicked: veyra.exportRunning ? veyra.pauseExport(!veyra.exportPaused) : veyra.startExport() }
+                VButton { objectName: "export-start"; Layout.fillWidth: !root.compact; primary: !veyra.exportRunning; text: veyra.exportRunning ? (veyra.exportPaused ? qsTr("继续导出") : qsTr("暂停导出")) : qsTr("开始导出 ") + veyra.exportReadyCount + qsTr(" 项"); enabled: (root.mediaOnly || root.exportKind === "video") && (veyra.exportRunning || (veyra.exportReadyCount > 0 && (!bitrateEditor.visible || veyra.exportRateControl === 2 || bitrateEditor.acceptableInput))); onClicked: veyra.exportRunning ? veyra.pauseExport(!veyra.exportPaused) : veyra.startExport() }
                 VButton { objectName: "export-cancel"; visible: veyra.exportRunning; text: qsTr("取消"); onClicked: veyra.cancelExport() }
             }
             // The one remaining-time readout (the old page had two); it holds still while paused.
-            Note { objectName: "export-eta"; visible: !root.compact; text: veyra.exportRunning ? qsTr("已编码 ") + veyra.exportEncoded + qsTr(" 帧") + (veyra.exportPaused ? qsTr(" · 已暂停") : veyra.exportEtaSeconds > 0 ? qsTr(" · 当前文件剩余约 ") + veyra.formatTime(veyra.exportEtaSeconds) : "") + qsTr(" · 等待 ") + veyra.exportQueueCount + qsTr(" 项") : qsTr("取消后可重新开始；已完成文件会跳过。") }
+            Note { objectName: "export-eta"; visible: !root.compact && (!root.mediaOnly || (veyra.exportRunning && veyra.batchFormat === "mp4")); text: visible && veyra.exportRunning ? qsTr("已编码 ") + veyra.exportEncoded + qsTr(" 帧") + (veyra.exportPaused ? qsTr(" · 已暂停") : veyra.exportEtaSeconds > 0 ? qsTr(" · 当前文件剩余约 ") + veyra.formatTime(veyra.exportEtaSeconds) : "") + qsTr(" · 等待 ") + veyra.exportQueueCount + qsTr(" 项") : qsTr("取消后可重新开始；已完成文件会跳过。") }
         }
     }
 
@@ -484,7 +505,7 @@ VPage {
                 Row {
                     objectName: "export-filmstrip"
                     anchors.fill: parent
-                    visible: veyra.hasSource && veyra.duration > 0 && !veyra.isCapture
+                    visible: veyra.hasSource && veyra.duration > 0 && !veyra.isCapture && (!root.mediaOnly || veyra.source.exists)
                     opacity: 0.55
                     clip: true
                     readonly property int count: Math.max(1, Math.floor(width / 46))
@@ -507,7 +528,7 @@ VPage {
                     id: rail
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width; height: 6; radius: 3
-                    color: Qt.rgba(1, 1, 1, 0.10)
+                    color: Theme.tint(0.12)
                 }
                 // The kept range.
                 Rectangle {
@@ -544,6 +565,8 @@ VPage {
                     objectName: "export-playhead"
                     width: 12; height: 12; radius: 6
                     color: "#FFFFFF"
+                    border.width: Theme.light ? 1.5 : 0
+                    border.color: Theme.accent
                     anchors.verticalCenter: rail.verticalCenter
                     x: timeline.head * timeline.width - width / 2
                     visible: veyra.duration > 0
@@ -575,10 +598,11 @@ VPage {
                     color: Theme.t2; font.family: Theme.fontMono; font.pixelSize: Theme.fsSmall
                 }
 
-                VButton { objectName: "export-mark-in"; text: qsTr("入点 I"); enabled: trimCard.editable; onClicked: trimCard.markIn() }
-                VButton { objectName: "export-mark-out"; text: qsTr("出点 O"); enabled: trimCard.editable; onClicked: trimCard.markOut() }
+                VButton { objectName: "export-mark-in"; text: qsTr("入点 I"); enabled: trimCard.editable && root.exportKind !== "image"; onClicked: trimCard.markIn() }
+                VButton { objectName: "export-mark-out"; text: qsTr("出点 O"); enabled: trimCard.editable && root.exportKind !== "image"; onClicked: trimCard.markOut() }
                 VSeg {
                     objectName: "export-compare"
+                    visible: !root.mediaOnly
                     options: [{ id: "0", label: qsTr("增强") }, { id: "2", label: qsTr("对比") }]
                     current: veyra.compareMode === 2 ? "2" : "0"
                     onPicked: id => veyra.compareMode = Number(id)

@@ -19,21 +19,25 @@ void ensureGdiplus() {
     Gdiplus::GdiplusStartupInput input;
     if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok) token = 0;
 }
-void QmlPlayerBridge::refreshSubtitles(const std::wstring& media) {
+void QmlPlayerBridge::refreshSubtitles(const std::wstring& media, const std::wstring& sidecarHint) {
     auto& i = *impl_;
     i.subTracks.clear(); i.subExternal = i.subLoaded = 0;
     i.subPrimary = i.subSecondary = -1; i.subPrimaryChosen = i.subSecondaryChosen = false;
-    i.subStatus = QFileInfo(QString::fromStdWString(media)).isFile() ? tr("正在读取字幕") : QString{};
+    i.subSidecarHint = sidecarHint;
+    const bool hasLocalScan = QFileInfo(QString::fromStdWString(media)).isFile() ||
+                              (!sidecarHint.empty() && QFileInfo(QString::fromStdWString(sidecarHint)).isFile());
+    i.subStatus = hasLocalScan ? tr("正在读取字幕") : QString{};
     if(i.subFileLoader)i.subFileGeneration=i.subFileLoader->requestFile(L"");
     i.subFilePath.clear();
     if (i.subAlignWorker.joinable()) { i.subAlignWorker.request_stop(); i.subAlignWorker = {}; }
     i.subAligning = false; i.subAlignReady = false;
-    requestSubtitleScan(media);
+    requestSubtitleScan(media, sidecarHint);
     emit subtitlesChanged();
 }
-void QmlPlayerBridge::requestSubtitleScan(const std::wstring& path) {
+void QmlPlayerBridge::requestSubtitleScan(const std::wstring& path, const std::wstring& sidecarHint) {
     auto& i = *impl_;
     i.subMedia = path;
+    i.subSidecarHint = sidecarHint;
     if (!i.subLoader) i.subLoader = std::make_unique<engine::SubtitleLoader>();
     // A file on a server is scanned only while playback has its buffer (#48): a second reader
     // that takes the same share's bandwidth would starve the picture it is meant to subtitle.
@@ -42,7 +46,7 @@ void QmlPlayerBridge::requestSubtitleScan(const std::wstring& path) {
     i.subScanOpen = false;
     i.subLoader->setReadGate(i.subScanGate);
     if (server) i.subStatus = tr("字幕将在视频缓冲好后读取");
-    i.subGeneration = i.subLoader->request(path);
+    i.subGeneration = i.subLoader->request(path, sidecarHint);
 }
 void QmlPlayerBridge::tickSubtitles() {
     auto& i = *impl_;
@@ -52,7 +56,7 @@ void QmlPlayerBridge::tickSubtitles() {
     if (i.subMedia.empty() && i.liveKind == QLatin1String("url") &&
         i.openingSessionId != 0 && i.snapshot.sessionId == i.openingSessionId &&
         !i.snapshot.failed && n.httpMatroskaSubtitles && n.state != media::NetworkStats::State::Failed) {
-        requestSubtitleScan(i.sourceLabel);
+        requestSubtitleScan(i.sourceLabel, i.subSidecarHint);
         changed = true;
     }
     if (i.subScanGate) {
@@ -247,6 +251,10 @@ void QmlPlayerBridge::tickSubtitles() {
         updateSubtitleOverlay(i.subOverlay, draw, view);
         return;
     }
+    if (i.prefInt("liveSubtitlePosition", 0) == 1) {
+        view.liveX = std::clamp(i.prefInt("liveSubtitleX", 50), 0, 100) / 100.0;
+        view.liveY = std::clamp(i.prefInt("liveSubtitleY", 20), 0, 100) / 100.0;
+    }
     const int alignment = draw.empty() ? 2 : 8;
     const auto beginLive = draw.size();
     const int liveSize = i.prefInt("liveSubtitleSize", 0);
@@ -258,6 +266,7 @@ void QmlPlayerBridge::tickSubtitles() {
     const auto appendLive = [&](const QString& text, double scale, uint32_t alpha, int lines, bool italic = false) {
         SubtitleLine line;
         line.text = text.toStdWString();
+        line.liveCaption = true;
         line.style.alignment = alignment;
         line.style.italic = italic;
         line.style.primary = (alpha << 24) | liveRgb;
@@ -270,7 +279,7 @@ void QmlPlayerBridge::tickSubtitles() {
         appendLive(original, 0.8, 0xb3, 1);
     if (!translated.isEmpty())
         appendLive(translated, 1.0, 0xff, std::clamp(liveLines > 0 ? liveLines : view.targetLines, 1, 3));
-    if (alignment == 8 && draw.size() - beginLive == 2)
+    if (view.liveX < 0 && alignment == 8 && draw.size() - beginLive == 2)
         std::swap(draw[beginLive], draw[beginLive + 1]);
     if (!draft.isEmpty()) appendLive(draft, 0.75, 0x99, 1, true);
     updateSubtitleOverlay(i.subOverlay, draw, view);

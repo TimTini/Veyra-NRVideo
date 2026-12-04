@@ -5,6 +5,7 @@ import QtQuick.Layouts
 
 DialogLayer {
     id: screenDialog
+    property bool windowsOptions: true
     objectName: "screen-dialog"
     key: "screen-viewing"
     glyph: "monitor"
@@ -19,10 +20,7 @@ DialogLayer {
         if (label !== qsTr("开始捕获")) { dialogHost.close(); return }
         if (veyra.startScreenCapture()) { dialogHost.close(); dialogHost.startScreen() }
     }
-    Connections {
-        target: dialogHost
-        function onDialogChanged() { if (dialogHost.dialog === screenDialog.key) veyra.refreshCaptureTargets() }
-    }
+    onOpened: veyra.refreshCaptureTargets()
     readonly property var o: veyra.screenOptions
     // The chosen window is on another Windows virtual desktop (Win+Ctrl+D).
     readonly property bool otherDesktopTarget: {
@@ -77,6 +75,7 @@ DialogLayer {
     DialogSection { text: qsTr("采集") }
     DialogGroup {
         VRow {
+            visible: screenDialog.windowsOptions
             label: qsTr("采集方式")
             hint: screenDialog.o.kind === 1 ? qsTr("DXGI 为显示器兼容方式，无鼠标指针；捕获显示器时不显示黄色边框，Veyra 自己也不会出现在截图和录屏里") : qsTr("窗口只能用 Windows Graphics Capture")
             VSeg {
@@ -89,11 +88,13 @@ DialogLayer {
         }
         VRow {
             label: qsTr("帧率上限")
-            hint: qsTr("如果要开启 DLSS5（NR），建议帧率设置 60，减少 DLSS5 需要处理的画面量，减轻负担")
+            hint: screenDialog.windowsOptions ? qsTr("如果要开启 DLSS5（NR），建议帧率设置 60，减少 DLSS5 需要处理的画面量，减轻负担") : ""
             hintColor: Theme.err
             hintBelow: true
             VSeg {
+                objectName: "screen-fps"
                 options: [{ id: "0", label: qsTr("跟随") }, { id: "1", label: "30" }, { id: "2", label: "60" }, { id: "3", label: "120" }, { id: "4", label: "144" }, { id: "5", label: "240" }]
+                    .filter(option => screenDialog.windowsOptions || Number(option.id) <= 2)
                 current: String(screenDialog.o.fps)
                 onPicked: id => veyra.setScreenOption("fps", Number(id))
             }
@@ -101,7 +102,8 @@ DialogLayer {
         VRow {
             label: qsTr("显示鼠标指针")
             VSwitch {
-                enabled: screenDialog.o.method === 0
+                objectName: "screen-cursor"
+                enabled: !screenDialog.windowsOptions || screenDialog.o.method === 0
                 opacity: enabled ? 1 : 0.5
                 checked: screenDialog.o.cursor === true
                 onToggled: checked => veyra.setScreenOption("cursor", checked)
@@ -116,9 +118,11 @@ DialogLayer {
                     model: ["left", "top", "right", "bottom"]
                     delegate: DialogTextField {
                         required property string modelData
+                        objectName: "screen-crop-" + modelData
                         implicitWidth: 58
                         text: String(screenDialog.o[modelData])
-                        onEdited: text => veyra.setScreenOption(modelData, Number(text))
+                        onEdited: text => { if (screenDialog.windowsOptions) veyra.setScreenOption(modelData, Number(text)) }
+                        onTyped: text => { if (!screenDialog.windowsOptions) veyra.setScreenOption(modelData, Number(text)) }
                     }
                 }
             }

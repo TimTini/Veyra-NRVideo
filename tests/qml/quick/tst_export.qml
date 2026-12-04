@@ -14,7 +14,8 @@ Rectangle {
         function moveItem(id, destination) { for(let i=0;i<count;++i)if(get(i).itemId===id){move(i,destination,1);return true} return false }
         function removeItem(id) { for(let i=0;i<count;++i)if(get(i).itemId===id){remove(i);return true}return false }
         function clearWaiting(){clear()}
-        function retryItem(id){}
+        property double retriedId: 0
+        function retryItem(id){ retriedId=id }
     }
     QtObject {
         id: backend
@@ -85,6 +86,16 @@ Rectangle {
             const p=item.mapToItem(outer,0,0)
             verify(p.x>=-0.5&&p.y>=-0.5,item.objectName+" starts outside")
             verify(p.x+item.width<=outer.width+0.5&&p.y+item.height<=outer.height+0.5,item.objectName+" ends outside "+p.x+","+p.y+" "+item.width+","+item.height)
+        }
+        function test_retry_failed_row(){
+            queue.retriedId=0
+            queue.setProperty(1,"state","failed")
+            const retry=findChild(page,"export-retry-1")
+            verify(retry)
+            tryCompare(retry,"visible",true)
+            verify(!findChild(page,"export-retry-0").visible)
+            mouseClick(retry)
+            compare(queue.retriedId,2)
         }
         function test_layout_data(){return [{tag:"minimum",w:720,h:260},{tag:"720p",w:1280,h:720},{tag:"laptop",w:1366,h:768},{tag:"1080p",w:1920,h:1080}]}
         function test_layout(data){

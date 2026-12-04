@@ -13,6 +13,7 @@ import QtQuick.Layouts
 
 VPage {
     id: root
+    readonly property bool mediaOnly: typeof vyPortableVideo !== "undefined" && vyPortableVideo
     property alias videoBackgroundHost: stage
     signal requestPage(string page)
 
@@ -160,6 +161,7 @@ VPage {
                 { label: qsTr("屏幕捕获…"), icon: "monitor", act: "screen" },
                 { sep: true },
                 { label: qsTr("采集卡设置…"), icon: "settings", act: "capture" }]
+            .filter(source => !root.mediaOnly || !source.act || veyra.supportsSource(source.act))
         onPicked: (i, o) => {
             if (o.act === "file") veyra.openFileDialog()
             else if (o.act === "network") veyra.openNetworkDialog()

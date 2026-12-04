@@ -19,8 +19,10 @@ Popup {
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     property string errorText: ""
+    property bool showPitchHint: true
+    readonly property string rateRange: "%1× – %2×".arg(input.validator.bottom.toFixed(2)).arg(input.validator.top.toFixed(2))
     function applyRate() {
-        if (!input.acceptableInput) { errorText=qsTr("请输入 0.25～4.00 之间的倍速"); return }
+        if (!input.acceptableInput) { errorText=showPitchHint ? qsTr("请输入 0.25～4.00 之间的倍速") : rateRange; return }
         const rate=Number(input.text)
         veyra.playbackRate=rate
         if (Math.abs(veyra.playbackRate-rate)>0.000001) { errorText=qsTr("当前播放状态无法修改倍速"); return }
@@ -41,7 +43,7 @@ Popup {
         id: body
         spacing: 14
         Text { text: qsTr("自定义播放速度"); color: Theme.t1; font.family: Theme.fontUi; font.pixelSize: Theme.fsH2; font.weight: Font.DemiBold }
-        Text { text: qsTr("范围 0.25～4.00 倍，保持原有音调"); color: Theme.t2; font.family: Theme.fontUi; font.pixelSize: Theme.fsBody }
+        Text { text: dialog.showPitchHint ? qsTr("范围 0.25～4.00 倍，保持原有音调") : dialog.rateRange; color: Theme.t2; font.family: Theme.fontUi; font.pixelSize: Theme.fsBody }
         Basic.TextField {
             id: input
             objectName: dialog.objectName+"-input"

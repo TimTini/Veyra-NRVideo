@@ -4,6 +4,9 @@ import QtQuick.Layouts
 
 Popup {
     id: guide
+    property bool formatsOnly: false
+    readonly property string frameCadence: qsTr("为什么 30 帧游戏也采 60？60 帧采集约每 16.7 ms 取一次画面，30 帧约每 33.3 ms 取一次。新画面有机会更早被采到，实际延迟还看采集卡和驱动。")
+    readonly property string captureModes: qsTr("我选卡先看它能把哪种画面采进电脑。同一张卡的 HDMI 直通规格和实际采集规格分开看。")
     objectName: "capture-guide-dialog"
     parent: Overlay.overlay
     modal: true
@@ -33,7 +36,7 @@ Popup {
             Layout.fillWidth: true
             Text {
                 Layout.fillWidth: true
-                text: qsTr("采集格式与补帧指南")
+                text: guide.formatsOnly ? qsTr("如何选择采集格式？") : qsTr("采集格式与补帧指南")
                 color: Theme.t1
                 font.family: Theme.fontUi
                 font.pixelSize: Theme.fsH2
@@ -81,10 +84,16 @@ Popup {
                 color: Theme.t1
                 font.family: Theme.fontUi
                 font.pixelSize: 14
-                text: guide.visible ? [
+                text: !guide.visible ? "" : guide.formatsOnly ? [
+                    "## " + qsTr("先选对采集格式"),
+                    guide.captureModes,
+                    "- **NV12** · 8-bit YUV 4:2:0\n- **YUY2 / YUYV / UYVY** · 8-bit YUV 4:2:2\n- **RGB24** · 8-bit RGB 4:4:4\n- **P010** · 10-bit YUV 4:2:0",
+                    "## " + qsTr("帧率"),
+                    guide.frameCadence
+                ].join("\n\n") : [
                     "## " + qsTr("先选对采集格式"),
                     qsTr("普通 SDR 游戏，我会先试 **1440p60 · NV12 · SDR · 709**。1080p 屏就从 1080p60 开始。先确认基础画面和帧率稳定，再开补帧和超分。"),
-                    qsTr("**采集原生 HDR10 时，P010 要配 HDR · PQ。** 主机开启 HDR，采集页「像素格式」选 **P010**，「输入色彩（SDR / HDR）」选 **HDR · PQ**，然后重新连接。**NV12、YUY2 和 RGB 在这套指南里都用 SDR · 709。**"),
+                    qsTr("**采集原生 HDR10 时，输入色彩选 HDR · PQ。** 主机开启 HDR，采集页「像素格式」选 **P010、Y210 或 P210**，「输入色彩（SDR / HDR）」选 **HDR · PQ**，然后重新连接。**NV12、YUY2 和 RGB 在这套指南里都用 SDR · 709。**"),
                     [
                         "- **NV12** · " + qsTr("8 位 4:2:0。带宽省，跑高分辨率和高帧率时我优先用它。采集卡支持 4K60 NV12，也可以直接用。"),
                         "- **YUY2** · " + qsTr("8 位 4:2:2，保留更多纵向色彩细节。卡上没有合适的 NV12 档位，或细小彩色文字确实需要 4:2:2 时，可以试它。"),
@@ -93,7 +102,7 @@ Popup {
                     ].join("\n"),
                     "## " + qsTr("30 帧游戏，我还是建议采 60 帧"),
                     qsTr("我是 Veyra 的开发者。玩 GTA 6 这类 30 帧主机游戏，我会用下面这套设置。感谢大家一直在用，也把各种设备的实际效果告诉我。如果你之前用 OBS 或 PotPlayer 预览觉得有延迟，可以拿同一张卡、同一个档位在 Veyra 里试一下。"),
-                    qsTr("为什么 30 帧游戏也采 60？60 帧采集约每 16.7 ms 取一次画面，30 帧约每 33.3 ms 取一次。新画面有机会更早被采到，实际延迟还看采集卡和驱动。"),
+                    guide.frameCadence,
                     qsTr("举个例子。游戏原帧是 `ABCDEFG`，采到的可能是 `AABBCCDDEEFFGG`。相同的两张图之间补不出新的运动。在「补帧」里选 **60→30** 或 **自动去除**，让补帧从 `A→B→C` 这样的不同画面开始。锁 30 帧可先试 60→30，帧率经常变化就对照自动去除和实际内容帧率。"),
                     "## " + qsTr("补帧模型和档位怎么挑"),
                     qsTr("30 帧源我更喜欢 **VFG**。在我试过的场景里，低帧率用 DLSS 或 XeSS 更容易看到拖影和果冻感。我会先开 **VFG 中档 2X**，跑稳了再试高档。如果本机没有 VFG，就从可用后端的 2X 试起。"),
@@ -105,14 +114,14 @@ Popup {
                     "- 1440p60 NV12 · 10–20 ms\n- 4K60 NV12 · 30–40 ms\n- 4K30 P010 HDR · 80–100 ms",
                     qsTr("很在意手感，我会选 **1440p60 NV12 再超分**。想兼顾预算和 HDR 观感，可以在 SDR 采集后开 **RTX 视频 HDR**。如果目标是原生 4K60 HDR 采集，我会看 PCIe 卡。"),
                     "## " + qsTr("采集卡怎么挑"),
-                    qsTr("我选卡先看它能把哪种画面采进电脑。同一张卡的 HDMI 直通规格和实际采集规格分开看。"),
+                    guide.captureModes,
                     [
                         "- **5 Gbps USB** · " + qsTr("我主要看 1440p60、4K30 的 SDR 档位。原帖举例") + " · MICHENSEN T800/T900, KUHAIMI 27P/26P, ACASIS 007 Pro/009 Pro, AVerMedia GC553 Pro/GC551G2, Elgato HD60 X.",
                         "- **10 Gbps USB** · " + qsTr("看 4K60 NV12、1440p60 HDR 或 4K30 HDR。原帖举例") + " · MICHENSEN T911, KUHAIMI G50, AVerMedia GC553G2, Elgato 4K X.",
                         "- **PCIe** · " + qsTr("想要 4K60 HDR，可以看这些卡") + " · AVerMedia GC573, Elgato 4K Pro."
                     ].join("\n"),
                     qsTr("我测过的同规格卡，延迟差通常在 5 ms 左右以内。先看你的分辨率、帧率和色彩模式能不能跑稳，再选牌子。祝你玩得开心！")
-                ].join("\n\n") : ""
+                ].join("\n\n")
             }
         }
 

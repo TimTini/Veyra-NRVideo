@@ -47,9 +47,22 @@ set(CHIAKI_USE_SYSTEM_CURL OFF CACHE STRING "" FORCE)
 # Disabling RUDP does NOT remove curl/json-c/libevent/miniupnpc in the pinned lib.
 # Provision their REAL matching-toolchain dev libraries; never replace them with
 # empty imported targets or remove FEC to force the native gate green.
+set(veyra_parent_deployment_target "${CMAKE_OSX_DEPLOYMENT_TARGET}")
 add_subdirectory("${VEYRA_RP_CHIAKI_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/chiaki" EXCLUDE_FROM_ALL)
+if(APPLE)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "${veyra_parent_deployment_target}" CACHE STRING "Minimum macOS version" FORCE)
+endif()
 if(NOT TARGET chiaki-lib)
     message(FATAL_ERROR "Upstream chiaki-lib target was not created")
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    add_library(veyra_remoteplay_chiaki STATIC
+        "${VEYRA_ROOT}/src/remoteplay/ChiakiBackend.cpp"
+        "${VEYRA_ROOT}/src/remoteplay/ChiakiRegistration.cpp"
+        "${VEYRA_ROOT}/src/remoteplay/Discovery.cpp")
+    target_compile_features(veyra_remoteplay_chiaki PUBLIC cxx_std_20)
+    target_link_libraries(veyra_remoteplay_chiaki PUBLIC veyra_remoteplay_core PRIVATE chiaki-lib Qt6::Core)
+    return()
 endif()
 # vcpkg's static miniupnpc headers default to dllimport on Windows unless the
 # caller opts into the static ABI. Without this definition the static library

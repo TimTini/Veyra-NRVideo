@@ -13,6 +13,13 @@ namespace veyra::ui {
 class ThumbnailProvider final : public QQuickImageProvider {
 public:
     ThumbnailProvider();
+    static QString fileId(const QString& path, int generation, double seconds) {
+        if (path.isEmpty()) return {};
+        return QStringLiteral("image://veyra-thumb/file/%1/%2/%3")
+            .arg(generation)
+            .arg(QString::fromLatin1(path.toUtf8().toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)))
+            .arg(qint64(qMax(0., seconds) * 1000.));
+    }
     void setSource(const QString& path);
     QImage requestImage(const QString& id, QSize* size, const QSize& requestedSize) override;
 

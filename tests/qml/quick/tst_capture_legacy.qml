@@ -6,11 +6,27 @@ import Veyra
 Item {
     width: 900; height: 650
     CaptureLegacyPicker { id: picker }
+    CaptureResolutionEntry { id: entry; selectable: true; width: 600 }
+    SignalSpy { id: submitted; target: entry; signalName: "submitted" }
     SignalSpy { id: chosen; target: picker; signalName: "selected" }
     TestCase {
         name: "CaptureLegacyPicker"
         when: windowShown
         function cleanup() { picker.close(); chosen.clear() }
+        function test_resolution_entry() {
+            const field = findChild(entry, "capture-custom-resolution")
+            const apply = findChild(entry, "capture-custom-resolution-apply")
+            for (const input of ["1920x1080", " 1920 × 1080 ", "1920 X 1080"]) {
+                submitted.clear()
+                field.text = input
+                mouseClick(apply)
+                compare(submitted.count, 1)
+                compare(submitted.signalArguments[0][0], "1920x1080")
+            }
+            entry.selectable = false
+            compare(apply.enabled, false)
+            entry.selectable = true
+        }
         function test_full_list_search_and_selection() {
             let entries = []
             for (let i = 0; i < 16000; ++i)

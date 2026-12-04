@@ -1,7 +1,15 @@
 #include "veyra/engine/ExportStreams.h"
+#if defined(__APPLE__)
+#include "veyra/platform/MacMediaLog.h"
+extern "C" {
+#include <libavutil/log.h>
+}
+#else
 #include "veyra/Log.h"
 #include "veyra/media/FfmpegLog.h"
 #include <windows.h>
+#endif
+#include <chrono>
 #include <algorithm>
 #include <cmath>
 #include <deque>
@@ -14,8 +22,14 @@ extern "C" {
 }
 namespace veyra::engine {
 namespace {
+#if defined(__APPLE__)
+std::string utf8(const std::wstring& s){return QString::fromStdWString(s).toStdString();}
+std::wstring wide(const char* s){return QString::fromUtf8(s).toStdWString();}
+#else
 std::string utf8(const std::wstring& s){const int n=WideCharToMultiByte(CP_UTF8,0,s.data(),int(s.size()),nullptr,0,nullptr,nullptr);std::string r(n,0);WideCharToMultiByte(CP_UTF8,0,s.data(),int(s.size()),r.data(),n,nullptr,nullptr);return r;}
 std::wstring wide(const char* s){if(!s)return {};const int n=MultiByteToWideChar(CP_UTF8,0,s,-1,nullptr,0);std::wstring r(n,0);MultiByteToWideChar(CP_UTF8,0,s,-1,r.data(),n);if(!r.empty())r.pop_back();return r;}
+#endif
+using Clock = std::chrono::steady_clock;
 std::string metadata(AVDictionary* m,const char* key){const auto e=av_dict_get(m,key,nullptr,0);return e?e->value:"";}
 bool avError(std::wstring& error,const wchar_t* stage,int code){char detail[AV_ERROR_MAX_STRING_SIZE]{};av_strerror(code,detail,sizeof(detail));error=std::format(L"{}：{}（{}）",stage,wide(detail),code);log::error("export-streams",utf8(error));return false;}
 bool textSubtitle(AVCodecID id){const auto d=avcodec_descriptor_get(id);return d&&(d->props&AV_CODEC_PROP_TEXT_SUB);}
@@ -40,7 +54,13 @@ bool validPgsPacket(const AVPacket& packet){
 struct PacketDelete{void operator()(AVPacket* p)const{av_packet_free(&p);}};
 using Packet=std::unique_ptr<AVPacket,PacketDelete>;
 }
-void ExportStreams::enableWorkerLogging(bool detailed){media::ffmpeglog::installWorker(detailed);}
+void ExportStreams::enableWorkerLogging(bool detailed){
+#if defined(__APPLE__)
+    av_log_set_level(detailed ? AV_LOG_INFO : AV_LOG_ERROR);
+#else
+    media::ffmpeglog::installWorker(detailed);
+#endif
+}
 struct ExportStreams::Impl {
     struct Track {
         AVStream* source=nullptr;AVStream* target=nullptr;
@@ -55,20 +75,20 @@ struct ExportStreams::Impl {
     std::deque<Buffered> pending;
     ExportMediaInfo info;
     std::atomic<bool>* cancel=nullptr;
-    ULONGLONG deadline=0;
+    Clock::time_point deadline{};
     int video=-1;
     bool eof=false;
     double watermark=-std::numeric_limits<double>::infinity(),start=0,end=0;
     size_t bufferedBytes=0;
     ~Impl(){pending.clear();tracks.clear();avformat_close_input(&input);}
-    static int interrupted(void* opaque){auto& p=*static_cast<Impl*>(opaque);return (p.cancel&&p.cancel->load())||(p.deadline&&GetTickCount64()>p.deadline);}
+    static int interrupted(void* opaque){auto& p=*static_cast<Impl*>(opaque);return (p.cancel&&p.cancel->load())||(p.deadline!=Clock::time_point{}&&Clock::now()>p.deadline);}
 };
 ExportStreams::ExportStreams():p_(std::make_unique<Impl>()){}
 ExportStreams::~ExportStreams()=default;
 const ExportMediaInfo& ExportStreams::info()const{return p_->info;}
 bool ExportStreams::prepare(const std::wstring& path,AVFormatContext* output,const ExportMediaOptions& options,
                            int defaultAudio,double start,double end,std::atomic<bool>& cancel,std::wstring& error){
-    auto& p=*p_;p.output=output;p.cancel=&cancel;p.start=start;p.end=end;p.deadline=GetTickCount64()+15000;
+    auto& p=*p_;p.output=output;p.cancel=&cancel;p.start=start;p.end=end;p.deadline=Clock::now()+std::chrono::seconds(15);
     p.input=avformat_alloc_context();if(!p.input)return avError(error,L"创建轨道读取器",AVERROR(ENOMEM));
     p.input->interrupt_callback={Impl::interrupted,&p};
     int rc=avformat_open_input(&p.input,utf8(path).c_str(),nullptr,nullptr);
@@ -169,10 +189,10 @@ bool ExportStreams::prepare(const std::wstring& path,AVFormatContext* output,con
     av_dict_copy(&output->metadata,p.input->metadata,0);av_dict_set(&output->metadata,"DURATION",nullptr,0);
     output->max_interleave_delta=AV_TIME_BASE; // sparse subtitle tracks cannot buffer the whole film
     output->error_recognition|=AV_EF_EXPLODE; // a failing automatic bitstream filter must never silently discard a track
-    p.deadline=0;return true;
+    p.deadline={};return true;
 }
 bool ExportStreams::writeUntil(double seconds,double origin,bool final,std::wstring& error){
-    auto& p=*p_;p.deadline=GetTickCount64()+15000;
+    auto& p=*p_;p.deadline=Clock::now()+std::chrono::seconds(15);
     // Read a bounded amount beyond video progress, using video packets as the
     // demux watermark. A subtitle seven minutes ahead never blocks audio.
     while(!p.eof&&p.watermark<origin+seconds+1.0){
@@ -238,7 +258,7 @@ bool ExportStreams::writeUntil(double seconds,double origin,bool final,std::wstr
         p.bufferedBytes-=bytes;it=p.pending.erase(it);
     }
     if(final)for(size_t index=0;index<p.tracks.size();++index)if(p.tracks[index])log::info("export-streams",std::format("drained stream={} read={} written={} videoEnd={} origin={}",index,p.tracks[index]->read,p.tracks[index]->written,seconds,origin));
-    p.deadline=0;return true;
+    p.deadline={};return true;
 }
 ExportMediaInfo ExportStreams::probe(const std::wstring& input,const ExportMediaOptions& options,double start,double end,std::atomic<bool>& cancel){
     ExportMediaInfo result;AVFormatContext* output=nullptr;

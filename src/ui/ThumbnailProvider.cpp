@@ -3,7 +3,11 @@
 #include <QImage>
 
 #include "veyra/engine/PosterFrame.h"
+#ifdef Q_OS_MACOS
+#include <QDebug>
+#else
 #include "veyra/Log.h"
+#endif
 
 #include <format>
 
@@ -88,7 +92,11 @@ QImage ThumbnailProvider::coverArt(const QString& path) {
         const auto fromBytes = [&]() {
             QImage image = QImage::fromData(stream->attached_pic.data, stream->attached_pic.size);
             if (!image.isNull()) result = image.scaled(160, 160, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+#ifdef Q_OS_MACOS
+            qDebug() << "thumb-cover" << i << "qt-decoded" << !result.isNull();
+#else
             veyra::log::info("thumb-cover", std::format("stream={} qt-decoded={}", i, !result.isNull()));
+#endif
         };
         if (!codec) { fromBytes(); continue; }
         decoder = avcodec_alloc_context3(codec);
@@ -102,7 +110,11 @@ QImage ThumbnailProvider::coverArt(const QString& path) {
             received = avcodec_receive_frame(decoder, frame);
             if (received == AVERROR(EAGAIN)) { avcodec_send_packet(decoder, nullptr); received = avcodec_receive_frame(decoder, frame); }
         }
+#ifdef Q_OS_MACOS
+        qDebug() << "thumb-cover" << i << codec->name << "decoded" << (received >= 0);
+#else
         veyra::log::info("thumb-cover", std::format("stream={} codec={} decoded={}", i, codec->name, received >= 0));
+#endif
         if (received < 0) fromBytes();
         else {
             std::vector<uint8_t> rgba;

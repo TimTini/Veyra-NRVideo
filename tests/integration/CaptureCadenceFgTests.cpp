@@ -10,6 +10,7 @@
 #include <d3d12sdklayers.h>
 #include <filesystem>
 #include <iostream>
+#include <string_view>
 #include <thread>
 #include <vector>
 extern "C" {
@@ -19,7 +20,8 @@ extern "C" {
 
 int wmain(int argc, wchar_t** argv) {
     using namespace veyra;
-    if (argc != 2 || FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return 2;
+    const bool cutOnly = argc == 3 && std::wstring_view(argv[2]) == L"--vfg-cut";
+    if ((argc != 2 && !cutOnly) || FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return 2;
     const std::filesystem::path output = argv[1];
     std::filesystem::create_directories(output);
     Logger::instance().openFile((output / L"engine.log").wstring());
@@ -27,14 +29,14 @@ int wmain(int argc, wchar_t** argv) {
     gfx::D3D12DeviceContext ctx;
     gfx::CommandSlotRing ring;
     gfx::DeviceContextDesc device;
-    device.enableDebugLayer = true;
+    device.enableDebugLayer = !cutOnly;
     Status status;
     if (!ctx.initialize(device, status) ||
         !ring.initialize(ctx.device(), ctx.directQueue(), ctx.fence(), ctx.fenceEvent(), 6, status)) return 2;
     gfx::ComPtr<ID3D12InfoQueue> messages;
     ctx.device()->QueryInterface(IID_PPV_ARGS(&messages));
-    if (!messages) return 2;
-    messages->ClearStoredMessages();
+    if (!messages && !cutOnly) return 2;
+    if (messages) messages->ClearStoredMessages();
     HWND window = CreateWindowExW(WS_EX_NOACTIVATE, L"STATIC", L"Capture cadence replay",
         WS_POPUP, 30, 30, 640, 360, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!window) return 2;
@@ -49,6 +51,7 @@ int wmain(int argc, wchar_t** argv) {
     frame->color_trc = AVCOL_TRC_BT709;
     bool ok = av_frame_get_buffer(frame, 32) >= 0;
     for (unsigned round = 0; round < 4 && ok; ++round) {
+        if (cutOnly && round != 1) continue;
         ok = presenter.prepareGraphChange() && ring.drainQueue();
         pipeline::EnhanceGraph graph(ctx, ring);
         pipeline::EnhanceGraphDesc desc;
@@ -70,13 +73,18 @@ int wmain(int argc, wchar_t** argv) {
         for (unsigned i = 0; i < 224 && ok; ++i) {
             if (i) ptsUs += i % 101 == 0 ? 1000 : intervalUs;
             for (int y = 0; y < 360; ++y) for (int x = 0; x < 640; ++x) {
-                const auto luma = 40 + (((unsigned(x) + i * 2) / 8 * 7 + unsigned(y) / 8 * 11) % 160);
+                auto luma = 40 + (((unsigned(x) + i * 2) / 8 * 7 + unsigned(y) / 8 * 11) % 160);
+                if (round == 1) luma = luma / 4 + (i >= 60 ? 150 : 0);
                 reinterpret_cast<uint16_t*>(frame->data[0] + size_t(y) * frame->linesize[0])[x] = uint16_t((64 + luma * 3) << 6);
             }
             for (int y = 0; y < 180; ++y) for (int x = 0; x < 640; ++x)
                 reinterpret_cast<uint16_t*>(frame->data[1] + size_t(y) * frame->linesize[1])[x] = 512 << 6;
             pipeline::EnhanceGraph::FrameOutputs out;
-            ok = graph.process(frame, double(ptsUs) / 1000, i == 0, out, i + 1) &&
+            const auto admission = [&](const pipeline::FrameBatch&, bool warming) {
+                using D = pipeline::EnhanceGraph::FgDecision;
+                return round == 1 && i >= 60 && warming ? D::Skip : D::Evaluate;
+            };
+            ok = graph.process(frame, double(ptsUs) / 1000, i == 0, out, i + 1, nullptr, nullptr, true, admission) &&
                  ring.waitIdle() && graph.resolveGeneration(out);
             cadenceBreaks += out.detectedReset == pipeline::ResetReason::CadenceBreak;
             originalPts &= out.batch.b100ns == int64_t(ptsUs * 10);
@@ -84,10 +92,21 @@ int wmain(int argc, wchar_t** argv) {
                 ++generated;
                 if (i > 1 && (i % 101 == 0 || i % 101 == 1)) ++anomalyPairs;
             }
+            bool generatedPresented = false;
             for (unsigned n = 0; n < out.batch.count; ++n) {
                 const auto& item = out.batch.frames[n];
-                if (item.kind == pipeline::FrameKind::Generated && item.validity == pipeline::GenerationValidity::Valid)
+                if (item.kind == pipeline::FrameKind::Generated && item.validity == pipeline::GenerationValidity::Valid) {
                     orderedSubframes &= item.pts100ns > out.batch.a100ns && item.pts100ns < out.batch.b100ns;
+                    if (round == 1 && i == 61 && item.lease)
+                        generatedPresented = presenter.present(ctx, ring, graph, item.lease->slot, true, false, 0, false, .5f, item.identity);
+                }
+            }
+            if (round == 1 && (i == 60 || i == 61)) {
+                const bool cut = out.detectedReset == pipeline::ResetReason::SceneCut;
+                ok = ok && (i == 60 ? cut && !out.hasGenerated && out.fgSkippedBeforeEval == 1
+                                    : !cut && generatedPresented);
+                std::cout << "VFG_CUT frame=" << i << " cut=" << cut << " generatedPresented=" << generatedPresented
+                          << " passed=" << ok << std::endl;
             }
             ok = ok && presenter.present(ctx, ring, graph, out.videoSlot, false, false, 0, false, .5f, out.batch.identity);
             lastSlot = out.videoSlot; lastIdentity = out.batch.identity;
@@ -132,7 +151,7 @@ int wmain(int argc, wchar_t** argv) {
     }
     held.Reset(); presenter.close(); av_frame_free(&frame);
     unsigned errors = 0;
-    for (UINT64 i = 0; i < messages->GetNumStoredMessagesAllowedByRetrievalFilter(); ++i) {
+    for (UINT64 i = 0; messages && i < messages->GetNumStoredMessagesAllowedByRetrievalFilter(); ++i) {
         SIZE_T size = 0; messages->GetMessage(i, nullptr, &size);
         std::vector<char> buffer(size);
         auto* message = reinterpret_cast<D3D12_MESSAGE*>(buffer.data());
@@ -141,7 +160,7 @@ int wmain(int argc, wchar_t** argv) {
     }
     ok = ok && errors == 0 && SUCCEEDED(ctx.device()->GetDeviceRemovedReason());
     messages.Reset(); ring.shutdown(); ctx.shutdown(); DestroyWindow(window); CoUninitialize();
-    std::cout << "CAPTURE_CADENCE_RESULT passed=" << ok << " debugErrors=" << errors
+    std::cout << "CAPTURE_CADENCE_RESULT passed=" << ok << " debugErrors=" << (cutOnly ? -1 : int(errors))
               << " physicalCapture=unmeasured displayFps=unmeasured" << std::endl;
     return ok ? 0 : 1;
 }

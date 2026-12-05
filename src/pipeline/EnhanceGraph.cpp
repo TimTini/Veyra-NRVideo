@@ -5923,7 +5923,9 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
     // VFG history is our explicit A/B input pair, not provider state. A pair
     // skipped for budget still records B, so the next pair interpolates from a
     // valid A: no reset, no hidden seed Run, no second lost group.
-    const bool vfgRecordOnly=vfgBackend_&&fgBackendAvailable&&!runFg&&historyValid&&!vfgSkipResetsHistory;
+    // A rejected cut still supplies the first real input of the new scene.
+    // Dropping it leaves every following admission in warmup.
+    const bool vfgRecordOnly=vfgBackend_&&fgBackendAvailable&&!runFg&&!vfgSkipResetsHistory;
     // AMD VFG DirectML keeps its own explicit A/B input textures too.
     const bool amdVfgRecordOnly=amdVfgBackend_&&fgBackendAvailable&&!runFg&&historyValid&&!vfgSkipResetsHistory;
     // RIFE keeps its own A/B planes too: every real frame is converted, so a
@@ -5940,8 +5942,8 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
         if(runFg){gpuTimer_.mark(list,GpuStage::FgBatch);gpuTimer_.mark(list,GpuStage::Fg1);}
         tracker_.transition(list,fgFrame,D3D12_RESOURCE_STATE_COPY_SOURCE);
         using CaptureMode=VfgBackend::CaptureMode;
-        const auto mode=vfgRecordOnly?CaptureMode::HistoryOnly:
-            resetFg?CaptureMode::ResetPair:CaptureMode::ComparePair;
+        const auto mode=resetFg?CaptureMode::ResetPair:
+            vfgRecordOnly?CaptureMode::HistoryOnly:CaptureMode::ComparePair;
         if(!vfgBackend_->capture(list,fgFrame,parity,mode)){failedBackend_=engine::FailedBackend::Fg;return false;}
         tracker_.transition(list,fgFrame,D3D12_RESOURCE_STATE_COMMON);
     }

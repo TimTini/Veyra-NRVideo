@@ -9,10 +9,12 @@ VPage {
     objectName: "export-page"
     readonly property bool mediaOnly: typeof vyPortableVideo !== "undefined" && vyPortableVideo
     onExportKindChanged: if (mediaOnly) veyra.exportKind = exportKind
+    property real topChromeInset: 0
+    dragStripHeight: 56 + root.topChromeInset
     signal requestPage(string page)
     property string exportKind: "video"
     property int compactTab: 0
-    readonly property var geometry: ExportLayout.calculate(width, height, compactTab)
+    readonly property var geometry: ExportLayout.calculate(width, height, compactTab, root.topChromeInset)
     readonly property bool compact: geometry.compact
     property double draggedId: 0
     property int dropIndex: -1
@@ -94,7 +96,7 @@ VPage {
     }
     RowLayout {
         id: head
-        x: 12; y: 12; width: parent.width - 24; height: 32
+        x: 12; y: 12 + root.topChromeInset; width: parent.width - 24; height: 32
         spacing: 12
         VH2 { text: qsTr("导出") }
         Text { visible: !root.compact; text: qsTr("先整理文件，再按顺序导出"); color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 12 }

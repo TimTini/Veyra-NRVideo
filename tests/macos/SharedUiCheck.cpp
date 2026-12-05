@@ -86,6 +86,19 @@ int runSharedUiCheck(QQmlApplicationEngine& engine,const QStringList& args) {
     QObject::connect(&timer,&QTimer::timeout,window,[&]{
         if(deadline.elapsed()>20000){qCritical()<<"UI check timeout at step"<<step;QCoreApplication::exit(1);return;}
         if (step == -8) {
+            if (qEnvironmentVariableIsSet("VEYRA_TEST_SUBTITLE_CONTROLS")) {
+                timer.stop();
+                evaluate("veyra.reducedMotion=true; endIntro(); goPage('pro'); proPage.openTestMenu('subtitle')");
+                auto* menu=window->findChild<QObject*>("pro-subtitle-menu");
+                if (!menu) { qCritical()<<"Subtitle menu unavailable"; QCoreApplication::exit(1); return; }
+                QQmlExpression items(qmlContext(menu),menu,
+                    "items.some(x => x.track === -1) && !items.some(x => ['gamesub','dlg','load','translation'].includes(x.act))");
+                if (!items.evaluate().toBool() || items.hasError() || find("pro-meters-compact")) {
+                    qCritical()<<"Windows-only controls present in macOS Pro view"; QCoreApplication::exit(1); return;
+                }
+                qInfo()<<"Verified native subtitle track menu and absence of Windows-only controls";
+                QCoreApplication::quit(); return;
+            }
             if (qEnvironmentVariableIsSet("VEYRA_TEST_PRO_CONTROLS")) {
                 timer.stop();
                 window->resize(1280, 800);

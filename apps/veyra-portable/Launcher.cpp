@@ -280,7 +280,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         auto profile = root / L"runtime_local" / L"user-data-2.0.0";
         for (size_t i = 0; i + 1 < initialArgs.size(); ++i) {
             if (initialArgs[i] == L"--data-dir") {
-                profile = versions / installedVersions(root).current / initialArgs[++i];
+                profile = activeVersionDirectory(root, installedVersions(root)) / initialArgs[++i];
             }
         }
         const instance::Profile owner(std::move(profile), root / L"logs");
@@ -289,7 +289,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         do {
             if (const HWND existing = instance::findWindow(owner.key())) {
                 const auto state = installedVersions(root);
-                const auto player = state.current.empty() ? fs::path{} : versions / state.current / playerName;
+                const auto active = activeVersionDirectory(root, state);
+                const auto player = active.empty() ? fs::path{} : active / playerName;
                 const auto result = owner.handoff(existing, target, player, instanceNotice);
                 if (result == instance::Handoff::Done) return 0;
                 if (result == instance::Handoff::Released) deadline = GetTickCount64() + 3000;
@@ -303,9 +304,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     if (lockError == ERROR_SHARING_VIOLATION)
         return showError(L"这份 Veyra 正在运行。\nThis copy of Veyra is running.");
     if (lockError != ERROR_SUCCESS) {
-        const auto current = installedVersions(root).current;
+        const auto active = activeVersionDirectory(root, installedVersions(root));
         const auto path = root / L".veyra-running.lock";
-        const auto program = current.empty() ? path : versions / current / playerName;
+        const auto program = active.empty() ? path : active / playerName;
         const Failure failure{FailureKind::Lock, lockError, path};
         const auto diagnostic = recordFailure(root, program, failure, false);
         showFailure(program, failure, diagnostic);
@@ -331,7 +332,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         auto playerArgs = args;
         playerArgs.insert(playerArgs.begin(), L"--managed-portable");
         const auto started = GetTickCount64();
-        const auto program = versions / state.current / playerName;
+        const auto program = activeVersionDirectory(root, state) / playerName;
         auto result = run(program, playerArgs);
         if (!result.failure && (result.exitCode == kInvalidImage || result.exitCode == kInvalidImageNotMz
                                 || result.exitCode == kDllNotFound)) {

@@ -51,6 +51,8 @@ int wmain(int argc,wchar_t** argv){
     check(!vfgMixedQuality(0)&&!vfgMixedQuality(2)&&vfgMixedQuality(3)&&vfgMixedQuality(5)&&!vfgMixedQuality(6),"mixed VFG tiers are 3-5");
     check(vfgPrimaryMode(3)==2&&vfgSecondaryMode(3)==1&&vfgPrimaryMode(4)==2&&vfgSecondaryMode(4)==0&&vfgPrimaryMode(5)==1&&vfgSecondaryMode(5)==0,"High+Medium, High+Low, Medium+Low");
     for(unsigned q=0;q<3;++q)check(vfgPrimaryMode(q)==q&&vfgSecondaryMode(q)==q,"single-model tiers keep their mode");
+    check(vfgFastFallbackQuality(2)==0 && vfgFastFallbackQuality(1)==0 && vfgFastFallbackQuality(3)==1,
+          "native single-tier VFG falls back to Low; explicit mixed mode retains its secondary tier");
     check(vfgPrimarySubframe(2)==1&&vfgPrimarySubframe(3)==2&&vfgPrimarySubframe(4)==2&&vfgPrimarySubframe(5)==3&&vfgPrimarySubframe(6)==3&&vfgPrimarySubframe(7)==4&&vfgPrimarySubframe(8)==4,"first model on the middle subframe");
     for(unsigned quality=0;quality<kVfgQualityCount;++quality)for(unsigned m=2;m<=8;++m){
         EnhancementSettings s;s.frameGenerationBackend=FrameGenerationBackend::Vfg;s.multiplier=m;s.vfgQuality=quality;

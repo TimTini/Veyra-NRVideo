@@ -189,6 +189,16 @@ void QmlPlayerBridge::setVfgQuality(int value){
     if(!impl_->commit(s)){emit notice(tr("VFG 质量设置未被接受，原设置保留"),true);return;}
     emit settingsChanged();emitChainChanged();
 }
+QVariantList QmlPlayerBridge::vfgQualityChoices() const {
+    return {
+        QVariantMap{{"id","0"},{"label",tr("低")}},
+        QVariantMap{{"id","1"},{"label",tr("中")}},
+        QVariantMap{{"id","2"},{"label",tr("高")}},
+        QVariantMap{{"id","3"},{"label",tr("高+中")}},
+        QVariantMap{{"id","4"},{"label",tr("高+低")}},
+        QVariantMap{{"id","5"},{"label",tr("中+低")}}
+    };
+}
 int QmlPlayerBridge::vfgFlowResolution()const{return int(settings().vfgFlowResolution);}
 void QmlPlayerBridge::setVfgFlowResolution(int value){
     const uint32_t r=uint32_t(std::max(0,value));
@@ -316,7 +326,7 @@ void QmlPlayerBridge::setAmdFlowPyramid(bool value) {
     emit settingsChanged();
 }
 bool QmlPlayerBridge::amdFlowObject() const { return settings().amdFlowObject; }
-bool QmlPlayerBridge::amdFlowObjectForcesMotion() const { return settings().usesAmdObjectFlow(); }
+bool QmlPlayerBridge::amdFlowObjectForcesMotion() const { return settings().usesAmdPlaneFlow(effectGpu().vendor == 0x1002); }
 void QmlPlayerBridge::setAmdFlowObject(bool value) {
     auto s = settings();
     if (s.amdFlowObject == value) return;
@@ -497,6 +507,7 @@ void QmlPlayerBridge::setPresentationFullscreen(bool value) {
     impl_->engine.requestPresentation(impl_->presentation);
     applyAutomaticGpuPriority();
     emit presentationChanged();
+    syncAutoWindowsHdr();
 }
 double QmlPlayerBridge::previewAspect() const {
     const int mode=impl_->screenFillActive?2:impl_->aspectMode;
@@ -567,7 +578,23 @@ QString QmlPlayerBridge::fgEffectiveDetail() const { return impl_->fgEffectiveDe
 bool QmlPlayerBridge::fgOverBudget() const {
     const auto& s = impl_->snapshot;
     return s.running && !s.image && s.applied.multiplier > 1 &&
-        (s.fgBudgetLimited || impl_->runAction == tr("性能不足"));
+        (impl_->history.fgScheduleLimited(s) || impl_->runAction == tr("性能不足"));
+}
+bool QmlPlayerBridge::vfgAdaMediumLocked() const {
+    return impl_->engine.vfgAdaFaultLockActive();
+}
+bool QmlPlayerBridge::isAdaGpu() const {
+    const auto gpu = effectGpu();
+    return gpu.ada || (gpu.vendor == 0x10DE && gpu.deviceId >= 0x2680 && gpu.deviceId <= 0x28FF);
+}
+bool QmlPlayerBridge::clearVfgAdaMediumLock() {
+    const bool removed = impl_->engine.clearVfgAdaFaultLock();
+    emit effectCapabilitiesChanged();
+    emit fgChoicesChanged();
+    emit notice(removed
+        ? tr("已清除 RTX 40（Ada）VFG 中档故障锁记录；如需再次测试中档，建议先更新驱动或重启显卡设备")
+        : tr("当前没有 VFG 中档故障锁记录"), false);
+    return removed;
 }
 QString QmlPlayerBridge::fgDowngradeLabel() const {
     if (!fgOverBudget()) return {};
@@ -581,7 +608,11 @@ QString QmlPlayerBridge::fgDowngradeLabel() const {
         }
         if (s.amdVfgFlowResolution > 384) return tr("一键降档：AMD VFG 光流降至 384p");
     } else if (s.frameGenerationBackend == engine::FrameGenerationBackend::Vfg) {
-        if (s.vfgQuality == 2) return mult > 2 ? tr("一键降档：VFG 高 → 混合") : tr("一键降档：VFG 高 → 中");
+        const bool skipMedium = (isAdaGpu() || vfgAdaMediumLocked());
+        if (s.vfgQuality == 2) {
+            if (mult > 2) return tr("一键降档：VFG 高 → 混合");
+            return skipMedium ? tr("一键降档：VFG 高 → 低") : tr("一键降档：VFG 高 → 中");
+        }
         if (mult > 2) {
             const int next = mult > 6 ? 6 : mult > 4 ? 4 : mult - 1;
             return tr("一键降档：补帧 %1X → %2X").arg(mult).arg(next);
@@ -600,60 +631,75 @@ QString QmlPlayerBridge::fgDowngradeLabel() const {
 }
 bool QmlPlayerBridge::applyFgDowngrade() {
     if (!fgOverBudget()) return false;
+    auto finish = [&]() {
+        impl_->history.clearFgScheduleLimited();
+        if (impl_->runAction == tr("性能不足")) impl_->runAction.clear();
+        emit perfChanged();
+        return true;
+    };
     const auto s = settings();
     const int mult = fgMultiplier();
     if (s.frameGenerationBackend == engine::FrameGenerationBackend::AmdVfg) {
         if (s.amdVfgFlowResolution > 480) {
             setVfgHighFlowResolution(480);
             emit notice(tr("已将 AMD VFG 渲染分辨率降至 480p 以保流畅"), false);
-            return true;
+            return finish();
         }
         if (mult > 2) {
             const int next = mult > 6 ? 6 : mult > 4 ? 4 : mult - 1;
             setFgMultiplier(next);
             emit notice(tr("已将补帧倍率降至 %1X 以保流畅").arg(next), false);
-            return true;
+            return finish();
         }
         if (s.amdVfgFlowResolution > 384) {
             setVfgHighFlowResolution(384);
             emit notice(tr("已将 AMD VFG 渲染分辨率降至 384p 以保流畅"), false);
-            return true;
+            return finish();
         }
     } else if (s.frameGenerationBackend == engine::FrameGenerationBackend::Vfg) {
+        const bool skipMedium = (isAdaGpu() || vfgAdaMediumLocked());
         if (s.vfgQuality == 2) {
-            setVfgQuality(mult > 2 ? 4 : 1);
-            emit notice(mult > 2 ? tr("已将 VFG 降为混合档以保流畅") : tr("已将 VFG 降为中档以保流畅"), false);
-            return true;
+            if (mult > 2) {
+                setVfgQuality(4);
+                emit notice(tr("已将 VFG 降为混合档以保流畅"), false);
+            } else if (skipMedium) {
+                setVfgQuality(0);
+                emit notice(tr("已将 VFG 降为低档以保流畅"), false);
+            } else {
+                setVfgQuality(1);
+                emit notice(tr("已将 VFG 降为中档以保流畅"), false);
+            }
+            return finish();
         }
         if (mult > 2) {
             const int next = mult > 6 ? 6 : mult > 4 ? 4 : mult - 1;
             setFgMultiplier(next);
             emit notice(tr("已将补帧倍率降至 %1X 以保流畅").arg(next), false);
-            return true;
+            return finish();
         }
         if (s.vfgQuality != 0) {
             setVfgQuality(0);
             emit notice(tr("已将 VFG 降为低档以保流畅"), false);
-            return true;
+            return finish();
         }
     } else if (mult > 2) {
         const int next = mult > 4 ? 4 : mult - 1;
         setFgMultiplier(next);
         emit notice(tr("已将补帧倍率降至 %1X 以保流畅").arg(next), false);
-        return true;
+        return finish();
     } else if (s.frameGenerationBackend == engine::FrameGenerationBackend::Dlss && dlssgLiteAvailable() && !s.dlssgLite) {
         setDlssgLite(true);
         emit notice(tr("已开启 DLSS 性能模式以降低显卡负载"), false);
-        return true;
+        return finish();
     }
     if (nrAnyEnabled() && s.nrReuse == engine::NrReuseMode::Off) {
         setNrReuseMode(1);
         emit notice(tr("已开启 NR 隔帧复用（自动）以降低显卡负载"), false);
-        return true;
+        return finish();
     }
     setFgEnabled(false);
     emit notice(tr("已关闭补帧以优先保证源帧流畅"), false);
-    return true;
+    return finish();
 }
 int QmlPlayerBridge::outputRateMode() const { return int(impl_->presentation.outputRate); }
 void QmlPlayerBridge::setOutputRateMode(int value) {

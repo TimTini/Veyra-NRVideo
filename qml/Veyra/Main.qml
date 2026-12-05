@@ -17,6 +17,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "Ps5Formats.js" as Ps5Formats
 import "ExportLayout.js" as ExportLayout
+import "Keyboard.js" as K
 
 Window {
     id: root
@@ -304,6 +305,8 @@ Window {
     readonly property int controllerInset: controllerPanel.rightInset
     readonly property int videoAreaWidth: Math.max(0, width - controllerInset)
     onControllerInsetChanged: Qt.callLater(videoHost.syncRect)
+    readonly property real topChromeInset: (!root.fullscreen && (dock.pinned || perfPill.visible)) ? 48 : 0
+    onTopChromeInsetChanged: Qt.callLater(videoHost.syncRect)
     // The node page splitter: height of its video card (picture + 40px bar).
     property real nodeVideoHeight: 330
     // Every navigation goes through here: "专业" means the node page while the
@@ -548,7 +551,7 @@ Window {
         case "node":
             return root.nodePage ? root.nodePage.videoViewport : { x: 0, y: 0, width: 0, height: 0 }
         case "exp":
-            return ExportLayout.calculate(videoAreaWidth, height, root.exportPage ? root.exportPage.compactTab : false).video
+            return ExportLayout.calculate(videoAreaWidth, height, root.exportPage ? root.exportPage.compactTab : false, root.topChromeInset).video
         default:
             return { x: 0, y: 0, width: 0, height: 0 }
         }
@@ -590,6 +593,7 @@ Window {
             sourceComponent: ProPage {
                 id: proPage
                 pageId: "pro"
+                topChromeInset: root.topChromeInset
                 portable: root.portableVideo
                 controllerPanelAvailable: root.controllerEntryAvailable
                 controllerPanelOpen: controllerPanel.opened
@@ -621,7 +625,8 @@ Window {
                 id: nodePage
                 pageId: "node"
                 onRequestNrTuning: (index, tab) => nrTuningWindow.openLayer(index, tab)
-                dragStripHeight: 14
+                topChromeInset: root.topChromeInset
+                dragStripHeight: 14 + root.topChromeInset
                 onVideoViewportChanged: if (root.page === "node" && !root.fullscreen) videoHost.syncRect()
                 home: pages
                 videoHeight: root.nodeVideoHeight
@@ -639,7 +644,7 @@ Window {
                 }
             }
         }
-        ExportPage { id: exportPage; pageId: "exp"; home: pages; onRequestPage: p => root.goPage(p) }
+        ExportPage { id: exportPage; pageId: "exp"; home: pages; topChromeInset: root.topChromeInset; onRequestPage: p => root.goPage(p) }
         Loader {
             id: settingsPageLoader
             anchors.fill: parent
@@ -649,6 +654,8 @@ Window {
                 home: pages
                 portable: root.portableVideo
                 fullscreenBackground: root.portableVideo ? null : ultrawideBackground
+                topChromeInset: root.topChromeInset
+                onSectionChanged: root.settingsSection = section
                 onRequestPage: p => {
                     if (p === "translation") dialogs.open(p)
                     else root.goPage(p)
@@ -1235,9 +1242,6 @@ Window {
         (veyra.sourceKind === "xbox" ? veyra.xbox?.state?.stream?.state === "streaming" && veyra.xbox.state.gamepad !== false
             : veyra.xboxControl?.state === "connected")
     readonly property var activeControllerPanel: controllerPanel
-    readonly property bool playlistActionEnabled: !root.fullLocked && !root.onboardingActive
-        && !root.ps5InputLocked && !veyra.moonlightCaptured && !screenCrop.editing && dialogs.dialog === ""
-        && !root.capturingShortcut
     readonly property bool controllerEntryAvailable: !!veyra.ps5Input
         && (veyra.ps5Control?.available === true || veyra.xboxControl?.available === true)
         && ["ps5", "xbox", "capture"].indexOf(veyra.sourceKind) >= 0
@@ -1297,6 +1301,8 @@ Window {
             if (chord === veyra.shortcuts.screenshot) veyra.takeScreenshot()
             if (chord === veyra.shortcuts.record) veyra.toggleRecording("shortcut")
             if (chord === veyra.shortcuts.replay) veyra.saveReplay("shortcut")
+            if (root.ps5InputLocked && root.playbackShortcutInputAllowed && chord === veyra.shortcuts.toggleGameSub)
+                root.toggleGameSub()
             if (chord === veyra.shortcuts.fullscreenStats && root.fullscreen && dialogs.dialog === "" && !screenCrop.editing)
                 veyra.setPreference("fullscreenFrameStats", !veyra.preferences.fullscreenFrameStats)
         }
@@ -1309,6 +1315,12 @@ Window {
         enabled: veyra.ps5VideoActive || (veyra.moonlight && veyra.moonlight.state.streaming === true)
                  || (veyra.xbox && veyra.xbox.state.streaming === true)
         onActivated: veyra.moonlightStatsVisible = !veyra.moonlightStatsVisible
+    }
+    // PS5 voice chat: mute or unmute the PC microphone without reconnecting.
+    Shortcut {
+        sequence: "Ctrl+Alt+Shift+M"
+        enabled: veyra.sourceKind === "ps5" && veyra.ps5.active === true && veyra.ps5.mic === true
+        onActivated: veyra.ps5ToggleMicMute()
     }
     Shortcut {
         sequence: "Ctrl+Alt+F1"
@@ -1408,7 +1420,7 @@ Window {
         // Windowed cinema: floats 14px inside the picture's bottom edge, matching fullscreen.
         cinema: root.cinema && !root.fullscreen
         pictureBottom: root.maximized ? root.height : root.pictureHeight
-        shown: !root.ps5InputLocked && !veyra.moonlightCaptured && !root.onboardingActive && veyra.hasSource && !screenCrop.editing && !root.pillHidden && (root.fullscreen ? root.fullControls && !root.fullLocked
+        shown: dialogs.dialog === "" && !root.ps5InputLocked && !veyra.moonlightCaptured && !root.onboardingActive && veyra.hasSource && !screenCrop.editing && !root.pillHidden && (root.fullscreen ? root.fullControls && !root.fullLocked
                                                    : root.cinema && root.shownPage === "min"
                                                      && root.leavingPage === "" && dialogs.dialog === ""
                                                      && root.visibility !== Window.Minimized
@@ -1444,10 +1456,26 @@ Window {
     // Subtitles keep clear of the control pill: fullscreen bar 24px margin + pill,
     // windowed cinema pill straddling the picture's bottom edge.
     Binding { target: veyra; property: "subtitleBottomInset"; value: fullBar.shown ? (root.portableVideo ? 116 : root.fullscreen ? 84 : 56) : 0 }
+    readonly property bool capturingShortcut: !!root.settingsPage && root.settingsPage.visible && root.settingsPage.capturingKey !== ""
+    readonly property bool playbackShortcutInputAllowed: !root.onboardingActive && !screenCrop.editing && dialogs.dialog === ""
+        && !root.capturingShortcut
+    readonly property bool playlistActionEnabled: root.playbackShortcutInputAllowed
+        && !root.fullLocked && !root.ps5InputLocked && !veyra.moonlightCaptured
+    function toggleGameSub() {
+        if (veyra.gameSubEnabled === undefined) return
+        veyra.gameSubEnabled = !veyra.gameSubEnabled
+        toast.show(qsTr("电台/播客字幕") + " · " + (veyra.gameSubEnabled ? qsTr("已开启") : qsTr("已关闭")), false)
+    }
     // Rebindable (设置 → 快捷键); the hold-to-compare key is handled by the bridge's
     // application event filter because it needs the key release too.
+    // A focused control keeps its own keys: buttons, switches and selects accept
+    // Space/Enter as ShortcutOverride (Keyboard.js), text fields their typing.
+    // Tab moves between focusable controls once one has focus; with nothing
+    // focused the mode shortcut keeps it, as before. Up/Down stay in a text field.
+    readonly property bool keyInFocusChain: !!root.activeFocusItem && root.activeFocusItem.activeFocusOnTab === true
+    readonly property bool keyInText: K.isTextInput(root.activeFocusItem)
     Shortcut { sequence: veyra.shortcuts.playPause; enabled: !screenCrop.editing && !root.capturingShortcut; onActivated: veyra.togglePlayPause() }
-    Shortcut { sequence: veyra.shortcuts.fullscreen; enabled: !root.capturingShortcut; onActivated: root.toggleFullscreen() }
+    Shortcut { sequence: veyra.shortcuts.fullscreen; enabled: dialogs.dialog === "" && !root.capturingShortcut; onActivated: root.toggleFullscreen() }
     Shortcut {
         sequence: root.portableVideo ? "" : veyra.shortcuts.fullscreenStats
         enabled: !root.portableVideo && root.fullscreen && dialogs.dialog === "" && !screenCrop.editing
@@ -1457,14 +1485,22 @@ Window {
     Shortcut { sequence: root.portableVideo ? "" : veyra.shortcuts.record; enabled: !root.portableVideo; autoRepeat: false; onActivated: veyra.toggleRecording("shortcut") } // a held key must not toggle at the repeat rate
     Shortcut { sequence: root.portableVideo ? "" : veyra.shortcuts.replay; enabled: !root.portableVideo; autoRepeat: false; onActivated: veyra.saveReplay("shortcut") }
     Shortcut {
+        sequence: veyra.shortcuts.toggleGameSub || ""
+        context: Qt.WindowShortcut
+        autoRepeat: false
+        enabled: root.playbackShortcutInputAllowed && !root.ps5InputLocked && !veyra.moonlightCaptured
+        onActivated: root.toggleGameSub()
+    }
+    Shortcut {
         sequence: veyra.shortcuts.toggleMode
-        enabled: dialogs.dialog === ""
+        enabled: dialogs.dialog === "" && !root.capturingShortcut && !(root.keyInFocusChain && String(sequence).toLowerCase() === "tab")
         onActivated: root.goPage(root.page === "min" ? "pro" : "min")
     }
     Shortcut { sequences: root.portableVideo && veyra.shortcuts.fullscreen === "F11" ? ["Alt+Return","Alt+Enter"] : ["F11","Alt+Return","Alt+Enter"]; onActivated: root.toggleFullscreen() }
     Shortcut {
         sequence: "Esc"
-        enabled: root.fullscreen && !screenCrop.editing && !maskInput.moving && !dialogs.captureGuideOpen && dialogs.dialog !== "screen"
+        // An open dialog takes Esc itself (DialogLayer) and closes first.
+        enabled: root.fullscreen && !screenCrop.editing && !maskInput.moving && !dialogs.captureGuideOpen && dialogs.dialog === ""
         onActivated: {
             // Visible editing operations own the first Escape. Hidden pages and
             // the hidden playlist must never compete with fullscreen's shortcut.
@@ -1486,15 +1522,25 @@ Window {
     // Rebindable playback, volume, episode, rotation, open & subtitle shortcuts (Issue #116).
     Shortcut { sequence: veyra.shortcuts.seekBack || ""; enabled: !screenCrop.editing && dialogs.dialog === "" && !root.capturingShortcut; onActivated: veyra.seekBy(-5) }
     Shortcut { sequence: veyra.shortcuts.seekForward || ""; enabled: !screenCrop.editing && dialogs.dialog === "" && !root.capturingShortcut; onActivated: veyra.seekBy(5) }
-    Shortcut { sequence: veyra.shortcuts.volumeUp || ""; enabled: !dialogs.captureGuideOpen && dialogs.dialog === "" && !root.capturingShortcut; onActivated: veyra.volume = Math.min(veyra.maximumVolume, veyra.volume + 0.05) }
-    Shortcut { sequence: veyra.shortcuts.volumeDown || ""; enabled: !dialogs.captureGuideOpen && dialogs.dialog === "" && !root.capturingShortcut; onActivated: veyra.volume = Math.max(0, veyra.volume - 0.05) }
+    // Arrows in a text field move its cursor, not the volume.
+    Shortcut { sequence: veyra.shortcuts.volumeUp || ""; enabled: !dialogs.captureGuideOpen && dialogs.dialog === "" && !root.keyInText && !root.capturingShortcut; onActivated: veyra.volume = Math.min(veyra.maximumVolume, veyra.volume + 0.05) }
+    Shortcut { sequence: veyra.shortcuts.volumeDown || ""; enabled: !dialogs.captureGuideOpen && dialogs.dialog === "" && !root.keyInText && !root.capturingShortcut; onActivated: veyra.volume = Math.max(0, veyra.volume - 0.05) }
     Shortcut { sequence: veyra.shortcuts.mute || ""; enabled: !screenCrop.editing && dialogs.dialog === "" && !root.capturingShortcut; onActivated: veyra.muted = !veyra.muted }
     Shortcut { sequence: veyra.shortcuts.prevTrack || ""; autoRepeat: false; enabled: root.playlistActionEnabled; onActivated: veyra.playAdjacentTrack(-1) }
     Shortcut { sequence: veyra.shortcuts.nextTrack || ""; autoRepeat: false; enabled: root.playlistActionEnabled; onActivated: veyra.playAdjacentTrack(1) }
     Shortcut { sequence: veyra.shortcuts.rotateVideo || ""; autoRepeat: false; enabled: !screenCrop.editing && dialogs.dialog === "" && !root.capturingShortcut; onActivated: veyra.rotatePictureClockwise() }
-    Shortcut { sequence: veyra.shortcuts.openFile || ""; enabled: !root.capturingShortcut; onActivated: veyra.openFileDialog() }
-    Shortcut { sequence: veyra.shortcuts.openUrl || ""; enabled: !root.capturingShortcut; onActivated: veyra.openNetworkDialog() }
-    Shortcut { sequence: veyra.shortcuts.exportPage || ""; enabled: !root.capturingShortcut; onActivated: root.page = "exp" }
+    // Opening a file, a URL or another page waits until the dialog is closed;
+    // export leaves fullscreen first like the dock does, so the page is seen.
+    Shortcut { sequence: veyra.shortcuts.openFile || ""; enabled: dialogs.dialog === "" && !root.capturingShortcut; onActivated: veyra.openFileDialog() }
+    Shortcut { sequence: veyra.shortcuts.openUrl || ""; enabled: dialogs.dialog === "" && !root.capturingShortcut; onActivated: veyra.openNetworkDialog() }
+    Shortcut {
+        sequence: veyra.shortcuts.exportPage || ""
+        enabled: dialogs.dialog === "" && !root.capturingShortcut
+        onActivated: {
+            if (root.fullscreen && root.page !== "exp") root.toggleFullscreen()
+            root.goPage("exp")
+        }
+    }
     Shortcut {
         objectName: "open-playlist-shortcut"
         sequence: veyra.shortcuts.playlist
@@ -1579,7 +1625,7 @@ Window {
         visible: warningText.length > 0 && warningText !== dismissedText && !root.fullscreen && dialogs.dialog === ""
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
-        anchors.topMargin: dock.pinned ? 56 : 14
+        anchors.topMargin: 14 + root.topChromeInset
         width: Math.min(640, root.videoAreaWidth - 48)
         height: warnRow.implicitHeight + 14
         radius: 10
@@ -1620,7 +1666,7 @@ Window {
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.leftMargin: 16
-        anchors.topMargin: dock.pinned ? 56 : 14
+        anchors.topMargin: 14 + root.topChromeInset
         width: applyingRow.implicitWidth + 20
         height: applyingRow.implicitHeight + 10
         radius: 9
@@ -1659,8 +1705,8 @@ Window {
         visible: (recording || finished) && !(diag && diag.quiet) && !overPicture
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.topMargin: 12
-        anchors.rightMargin: 16
+        anchors.topMargin: 10
+        anchors.rightMargin: 16 + root.controllerInset
         width: perfPillRow.implicitWidth + 20
         height: perfPillRow.implicitHeight + 12
         radius: 9
@@ -1821,8 +1867,8 @@ Window {
     // 设置 → 启动窗口大小: a fixed size or the last one, clamped to the screen
     // and centred. A --size test switch resizes after this, so tests keep theirs.
     function applyStartupSize() {
-        const choice = veyra.preferences.windowSize || "1280x800"
-        const text = choice === "last" ? (veyra.preferences.lastWindow || "1280x800") : choice
+        const choice = veyra.preferences.windowSize || "1600x1000"
+        const text = choice === "last" ? (veyra.preferences.lastWindow || "1600x1000") : choice
         const wh = text.split("x").map(Number)
         if (wh.length !== 2 || !(wh[0] > 0) || !(wh[1] > 0)) return
         // Centred on the monitor the pointer is on when Veyra starts (the one it was

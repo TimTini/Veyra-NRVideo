@@ -4,6 +4,7 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QImage>
 #include <array>
@@ -19,7 +20,8 @@ int main(int argc, char** argv) {
     QApplication app(argc, argv);
     const auto args=app.arguments();
     const bool colorMatrix=args.size()==4&&args[3]==QStringLiteral("--color-order");
-    if((args.size()!=3&&!colorMatrix)||!QDir().mkpath(args[2]))return 2;
+    const bool ipcResume=args.size()==4&&args[3]==QStringLiteral("--ipc-resume");
+    if((args.size()!=3&&!colorMatrix&&!ipcResume)||!QDir().mkpath(args[2]))return 2;
     const auto output=std::filesystem::path(args[2].toStdWString());
     veyra::Logger::instance().openFile((output/L"preview-engine.log").wstring());
     veyra::Logger::instance().setConsoleEnabled(false);
@@ -61,7 +63,29 @@ int main(int argc, char** argv) {
             return QImage(QString::fromStdWString(path.wstring()));
         };
         const bool capture=args[1].startsWith(QStringLiteral("capture:"))||args[1].startsWith(QStringLiteral("capture2:"));
-        if(colorMatrix){
+        if(ipcResume){
+            bridge.openPath(args[1]);
+            if(check(wait([&](const auto& s){return s.frames>=4&&s.transport==TransportState::Playing&&!bridge.paused();}),"start real playback")){
+                bridge.setPaused(true);
+                if(check(wait([&](const auto&){return bridge.paused();}),"pause through IPC bridge")){
+                    QFile invalid(QDir(args[2]).filePath(QStringLiteral("empty.strm")));
+                    if(check(invalid.open(QIODevice::WriteOnly),"create invalid stream pointer")){
+                        invalid.close();
+                        const auto held=engine.snapshot();
+                        check(!bridge.openMedia(invalid.fileName(),5.5),"reject empty STRM");
+                        app.processEvents();
+                        const auto after=engine.snapshot();
+                        check(after.sessionId==held.sessionId&&after.seekRequested==held.seekRequested,
+                              "rejected open preserves the paused session and seek request");
+                    }
+                    const auto layer=bridge.nrLayers().value(0).toMap();
+                    check(bridge.setNrLabPreviewMode(3,layer.value("index",-1).toInt(),layer.value("labModel").toInt())&&bridge.nrLabPreviewMode()==3,"enter original-frame preview");
+                    bridge.setPaused(false);
+                    check(wait([&](const auto& s){return s.transport==TransportState::Playing&&bridge.nrLabPreviewMode()==0;}),
+                          "IPC resume clears NR Lab preview before playback continues");
+                }
+            }
+        }else if(colorMatrix){
             bridge.setNrEnabled(true);
             bridge.setColorEnabled(true);
             bridge.setNrMotionSource(0);

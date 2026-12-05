@@ -9,6 +9,7 @@
 #include "veyra/gfx/RifeDmlBackend.h"
 #include "veyra/gfx/AmfVideoSrBackend.h"
 #include "veyra/gfx/XessSrBackend.h"
+#include "veyra/gfx/Fsr4SrBackend.h"
 
 namespace veyra::ui {
 
@@ -46,11 +47,7 @@ const DXGI_ADAPTER_DESC1* engineAdapterDesc(){
 // The menu checks the same adapter as the engine. The native backend then
 // verifies CUDA compute capability and the exact adapter LUID.
 bool vfgHardwarePossible(){
-    const auto* d=engineAdapterDesc();
-    if(!d)return false;
-    const auto name=QString::fromWCharArray(d->Description);
-    return d->VendorId==0x10DE&&(name.contains(QStringLiteral("GeForce RTX 30"),Qt::CaseInsensitive)||name.contains(QStringLiteral("GeForce RTX 40"),Qt::CaseInsensitive)||
-        name.contains(QStringLiteral("GeForce RTX 50"),Qt::CaseInsensitive)||name.contains(QStringLiteral("Ada"),Qt::CaseInsensitive)||name.contains(QStringLiteral("Blackwell"),Qt::CaseInsensitive));
+    return ui::hardwareSupports(ui::HardwareEffect::Vfg, effectGpu());
 }
 unsigned normalizeFgMultiplier(unsigned value,engine::FrameGenerationBackend backend,unsigned cap){
     value=std::clamp(value,2u,cap);
@@ -74,9 +71,15 @@ static bool windows11OrNewer() {
     return cached;
 }
 
+static bool agilityRuntimeAvailable() {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(runtime::applicationRoot() / L"agility" / L"D3D12Core.dll", ec);
+}
+
 ui::EffectGpu effectGpu() {
     ui::EffectGpu result;
     result.win11 = windows11OrNewer();
+    result.fsr4Win10Unlocked = !result.win11 && gfx::win10Fsr4UnlockOptIn() && agilityRuntimeAvailable();
     const auto* d = engineAdapterDesc();
     if (!d) return result;
     const auto name = QString::fromWCharArray(d->Description);
@@ -139,6 +142,19 @@ static QVariantMap scanEffectCapabilities() {
     const auto shaders = runtime::shaderDirectory();
     add(srId(engine::kVideoSrXess), H::CrossVendor, gfx::XessSrBackend::runtimeAvailable(),
         QObject::tr("需要支持 DirectX 12 的硬件显卡"));
+    // FSR4 ML upscaling via user-supplied driver DLL: Intel Arc (0x8086) only,
+    // amdxcffx64.dll beside the signed FFX SDK loader (never redistributed).
+    {
+        const bool intelGpu = gpu.vendor == 0x8086;
+        const bool fsr4SrFiles = gfx::Fsr4SrBackend::runtimeAvailable();
+        QString reason;
+        if (!intelGpu) {
+            reason = QObject::tr("仅限 Intel Arc 显卡");
+        } else if (!fsr4SrFiles) {
+            reason = QObject::tr("缺少 amdxcffx64.dll 或 FidelityFX 组件（请将 amdxcffx64.dll 放入 runtime_local/amd/fidelityfx）");
+        }
+        out[srId(engine::kVideoSrFsr4)] = QVariantMap{{"available", intelGpu && fsr4SrFiles}, {"reason", reason}};
+    }
     add(srId(engine::kVideoSrNis), H::CrossVendor, exists(shaders / "NisSdr.dxil") && exists(shaders / "NisHdr.dxil"),
         QObject::tr("需要支持 DirectX 12 的硬件显卡"));
     add(srId(engine::kVideoSrAmf10), H::AmdFrc, gfx::AmfVideoSrBackend::available(),
@@ -178,8 +194,23 @@ static QVariantMap scanEffectCapabilities() {
     }
     add("xess", H::CrossVendor, exists(data / "intel/experimental/libxess_fg.dll") && exists(data / "intel/experimental/libxell.dll"), QObject::tr("需要支持 DirectX 12 的硬件显卡"));
     add("fsr3", H::CrossVendor, fsrLoader && exists(fsr / "amd_fidelityfx_framegeneration_dx12.dll"), QObject::tr("需要支持 DirectX 12 的硬件显卡"));
-    add("fsr4", H::Fsr4, fsrLoader && exists(fsr / "amd_fidelityfx_framegeneration_dx12.dll"),
-        gpu.vendor == 0x1002 && gpu.rx9000 && !gpu.win11 ? QObject::tr("需要 Windows 11 及 AMD RX 9000") : QObject::tr("需要 AMD RX 9000"));
+    {
+        const bool agilityPresent = agilityRuntimeAvailable();
+        const bool win10Eligible = !gpu.win11 && gpu.vendor == 0x1002 && gpu.rx9000;
+        QString fsr4Requirement = QObject::tr("需要 AMD RX 9000");
+        if (win10Eligible) {
+            if (!gfx::win10Fsr4UnlockOptIn()) {
+                fsr4Requirement = QObject::tr("需要 Windows 11（或可在 设置 → 兼容 开启 Win10 实验解锁并放入 agility\\D3D12Core.dll）");
+            } else if (!agilityPresent) {
+                fsr4Requirement = QObject::tr("缺少 agility\\D3D12Core.dll（DirectX 12 Agility SDK，Shader Model 6.6）");
+            }
+        }
+        add("fsr4", H::Fsr4, fsrLoader && exists(fsr / "amd_fidelityfx_framegeneration_dx12.dll"), fsr4Requirement);
+        auto fsr4Cap = out.value("fsr4").toMap();
+        fsr4Cap["win10Eligible"] = win10Eligible;
+        fsr4Cap["agilityPresent"] = agilityPresent;
+        out["fsr4"] = fsr4Cap;
+    }
     // AMD FRC uses the AMF runtime the AMD driver installs; nothing ships with Veyra.
     add("amdfrc", H::AmdFrc, gfx::AmfFrcBackend::runtimeInstalled(), QObject::tr("需要 AMD 显卡（驱动自带 AMF 运行库）"));
     const bool rifeHardware = ui::hardwareSupports(H::CrossVendor, gpu);
@@ -350,6 +381,7 @@ QVariantList QmlPlayerBridge::srBackendChoices() const {
             {"rtx-db", 13, tr("RTX 视频超分 · 1:1 AI 去模糊")},
             {"5", 5, effectGpu().vendor == 0x1002 ? tr("FSR 3.1 / 4 · 自动兼容") : QString("FSR 3.1")},
             {QString::number(engine::kVideoSrXess), engine::kVideoSrXess, tr("Intel XeSS 超分 · 实验")},
+            {QString::number(engine::kVideoSrFsr4), engine::kVideoSrFsr4, tr("FSR 4 ML（Intel Arc）")},
             {QString::number(engine::kVideoSrNis), engine::kVideoSrNis, "NVIDIA NIS"},
             {QString::number(engine::kVideoSrAmf10), engine::kVideoSrAmf10, "AMD VideoSR 1.0"}}) {
         const auto cap = caps.value("sr" + QString::number(entry.capability)).toMap();

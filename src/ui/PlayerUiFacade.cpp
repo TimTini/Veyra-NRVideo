@@ -57,12 +57,13 @@ bool sameSnapshot(const veyra::engine::PlayerSnapshot& a, const veyra::engine::P
         a.transport == b.transport && a.sessionId == b.sessionId && a.position == b.position &&
         a.duration == b.duration && a.frames == b.frames && a.generated == b.generated &&
         a.captureHalfRateSuggested == b.captureHalfRateSuggested &&
-        a.status == b.status && a.savedFramePath == b.savedFramePath && a.backendWarning == b.backendWarning && a.nrPreparing == b.nrPreparing && a.sourceNotice == b.sourceNotice &&
+        a.status == b.status && a.savedFramePath == b.savedFramePath && a.savedFrameSecondaryPath == b.savedFrameSecondaryPath && a.savedFrameConvertedToSdr == b.savedFrameConvertedToSdr && a.backendWarning == b.backendWarning && a.nrPreparing == b.nrPreparing && a.sourceNotice == b.sourceNotice &&
         a.applying == b.applying && a.captureEnhancementLoading == b.captureEnhancementLoading &&
         a.rejectedRevision == b.rejectedRevision &&
         a.desired == b.desired && a.applied == b.applied && a.nrActive == b.nrActive &&
         a.nrModelLabModels == b.nrModelLabModels &&
         a.srActive == b.srActive && a.fgActive == b.fgActive && a.failed == b.failed &&
+        a.fsrSrProviderVersion == b.fsrSrProviderVersion &&
         a.fgStepDownActive == b.fgStepDownActive && a.fgStepDownRequested == b.fgStepDownRequested &&
         a.fgStepDownEffective == b.fgStepDownEffective && a.fgStepDownFasterModel == b.fgStepDownFasterModel &&
         a.fgStepDownMixed == b.fgStepDownMixed && a.fgStepDownAutoRegulate == b.fgStepDownAutoRegulate &&
@@ -71,6 +72,8 @@ bool sameSnapshot(const veyra::engine::PlayerSnapshot& a, const veyra::engine::P
         a.smartSrWidth == b.smartSrWidth && a.smartSrHeight == b.smartSrHeight &&
         a.volume == b.volume && a.muted == b.muted && a.selectedAudioTrack == b.selectedAudioTrack &&
         a.audioTracks.size() == b.audioTracks.size() && a.running == b.running &&
+        a.captureAudio.inputChannels == b.captureAudio.inputChannels &&
+        a.captureAudio.inputBitstream == b.captureAudio.inputBitstream && a.captureAudio.error == b.captureAudio.error &&
         a.sourceWidth == b.sourceWidth && a.sourceHeight == b.sourceHeight &&
         a.sourceDisplayAspect == b.sourceDisplayAspect && a.sourceRotationDegrees == b.sourceRotationDegrees &&
         a.capture == b.capture && a.image == b.image && a.captureRecovering == b.captureRecovering &&
@@ -151,8 +154,31 @@ PlayerUiFacade::Frame PlayerUiFacade::poll() {
         pending_.multiplier=snapshot.desired.multiplier;
         pending_.vfgQuality=snapshot.desired.vfgQuality;pending_.vfgAutoRegulate=snapshot.desired.vfgAutoRegulate;
         pending_.amdVfgFlowResolution=snapshot.desired.amdVfgFlowResolution;pendingFgRevision_=0;
+        lastHandledFgRejection_=snapshot.rejectedRevision;
         veyra::log::info("ui-fg-rollback",std::format("rejectedRevision={} restoredBackend={} restoredMultiplier={}",
             snapshot.rejectedRevision,int(pending_.frameGenerationBackend),pending_.multiplier));
+    }else if(snapshot.rejectedRevision!=0&&snapshot.rejectedRevision!=lastHandledFgRejection_&&
+             (pendingFgRevision_==0||snapshot.rejectedRevision>=pendingFgRevision_)&&
+             snapshot.desired.frameGenerationBackend==veyra::engine::FrameGenerationBackend::Vfg&&
+             pending_.frameGenerationBackend==veyra::engine::FrameGenerationBackend::Vfg&&
+             !snapshot.backendWarning.empty()&&
+             (snapshot.desired.vfgQuality!=pending_.vfgQuality||
+              snapshot.desired.vfgAutoRegulate!=pending_.vfgAutoRegulate||
+              (pending_.multiplier>1&&snapshot.desired.multiplier==1))){
+        // Source-open, capture-startup (`pendingFgRevision_ == 0`), or runtime Ada fault
+        // recovery may downgrade VFG quality/auto-regulate (or disable VFG on CUDA poison)
+        // under an engine-assigned revision without changing multiplier to 1 or matching
+        // requestedVfgQuality_. Reconcile once per rejection without clobbering newer edits.
+        pending_.frameGenerationBackend=snapshot.desired.frameGenerationBackend;
+        pending_.multiplier=snapshot.desired.multiplier;
+        pending_.vfgQuality=snapshot.desired.vfgQuality;
+        pending_.vfgAutoRegulate=snapshot.desired.vfgAutoRegulate;
+        pending_.amdVfgFlowResolution=snapshot.desired.amdVfgFlowResolution;
+        pendingFgRevision_=0;
+        lastHandledFgRejection_=snapshot.rejectedRevision;
+        veyra::log::info("ui-fg-rollback",std::format(
+            "vfg-downgrade rejectedRevision={} restoredQuality={} restoredAutoRegulate={} restoredMultiplier={}",
+            snapshot.rejectedRevision,pending_.vfgQuality,pending_.vfgAutoRegulate?1:0,pending_.multiplier));
     }
     // A source open can assign a fresh revision to a saved SR choice. Wait
     // for the safe tier to be applied and leave any newer request alone.

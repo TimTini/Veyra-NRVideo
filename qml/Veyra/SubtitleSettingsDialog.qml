@@ -38,6 +38,18 @@ DialogLayer {
             onClicked: dialogHost.open("translation")
         }
     }
+    VRow {
+        visible: veyra.gameSubEnabled !== undefined
+        label: qsTr("电台/播客字幕")
+        hint: veyra.gameSubStatus || (veyra.gameSubDatabaseName
+            ? qsTr("已就绪 · %1").arg(veyra.gameSubDatabaseName)
+            : qsTr("使用本地音频索引匹配电台和播客"))
+        VSwitch {
+            objectName: "subtitle-gamesub-enabled"
+            checked: veyra.gameSubEnabled === true
+            onToggled: checked => veyra.gameSubEnabled = checked
+        }
+    }
 
     // dialogs.js .sub-prev: a sample line over the picture, drawn with the
     // current style so every change shows at once.

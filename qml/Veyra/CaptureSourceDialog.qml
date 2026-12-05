@@ -44,6 +44,7 @@ DialogLayer {
                                  : { item: rows[key], viewport: bodyViewport }
     }
     readonly property bool live: veyra.captureSignalLevel !== "idle"
+    readonly property bool pcmOnlyInput: veyra.captureAudioInputs.some(input => String(input.id) === String(veyra.captureAudioChoice) && input.pcmOnly === true)
     component Ps5ControllerRows: ColumnLayout {
         id: controlRows
         required property Item controlDialogHost
@@ -165,6 +166,25 @@ DialogLayer {
             visible: controlRows.pcOn
             text: (controlRows.pcStatus.length > 0 ? controlRows.pcStatus + "\n" : "")
                   + qsTr("PS5 仍会发一路 720p 30fps、约 5 Mbps 的保活画面，本机收到即丢弃；PS5 同一时间只允许一个远程游玩连接。再串流时记得选择上面的「音频输入」。")
+        }
+    }
+    readonly property var pc: veyra.ps5Control ?? ({})
+    readonly property var xc: veyra.xboxControl ?? ({})
+    readonly property bool xboxControllerSelected: xc.available === true && (
+        xc.state === "connected" || pc.available !== true || (xc.enabled === true && pc.enabled !== true))
+    readonly property var controller: xboxControllerSelected ? xc : pc
+    readonly property string controllerStatus: {
+        switch (controller.state) {
+        case "connected": return qsTr("已连接")
+        case "starting": return qsTr("连接中")
+        case "recovering": case "retry": return qsTr("重连中")
+        case "pin": return qsTr("需要 PIN")
+        case "failed": return qsTr("连接失败")
+        case "nopair": return qsTr("未配对")
+        case "signin": return qsTr("请先登录 Xbox 账号。")
+        case "host": return qsTr("请选择 Xbox 主机。")
+        case "full": case "ps5": return qsTr("主机被占用")
+        default: return controller.enabled ? qsTr("待连接") : qsTr("未开启")
         }
     }
     RowLayout {
@@ -374,7 +394,22 @@ DialogLayer {
     }
     DialogSection { text: qsTr("音频") }
     DialogGroup {
-        CaptureAudioDeviceRow {}
+        CaptureAudioDeviceRow {
+            hint: captureDialog.pcmOnlyInput ? qsTr("在主机上选择线性 PCM 7.1。重新连接采集后生效。")
+                                            : qsTr("录制采集卡声音需选择输入；本机监听可独立关闭")
+        }
+        VRow {
+            visible: (veyra.captureAudioLayouts?.length ?? 0) > 0
+            label: qsTr("PCM 输入声道")
+            hint: qsTr("选择与主机一致的声道布局。重新连接采集后生效。")
+            VSeg {
+                objectName: "capture-audio-pcm-layout"
+                options: veyra.captureAudioLayouts || []
+                current: String(veyra.captureAudioChannels ?? 0)
+                onPicked: id => veyra.captureAudioChannels = Number(id)
+            }
+        }
+
         CaptureMonitorRow {
             hint: qsTr("关闭后仍可录制和保存回放；本机不播放采集声音")
             monitoring: veyra.preferences.captureAudioMonitor !== false
@@ -412,6 +447,7 @@ DialogLayer {
             }
         }
         VRow {
+            visible: !captureDialog.pcmOnlyInput && (veyra.captureAudioChannels ?? 0) === 0
             label: qsTr("Dolby / DTS 位流")
             VSeg {
                 objectName: "capture-audio-ingress"

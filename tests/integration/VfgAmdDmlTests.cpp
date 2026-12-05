@@ -22,6 +22,7 @@
 #include "veyra/gfx/CommandSlotRing.h"
 #include "veyra/Log.h"
 #include "../../src/pipeline/VfgEma32OnnxBuilder.h"
+#include "../../src/pipeline/VfgMediumOnnxBuilder.h"
 
 #include <d3d12sdklayers.h>
 #include <algorithm>
@@ -102,6 +103,32 @@ double frameMad(const uint8_t* a, const uint8_t* b, unsigned w, unsigned h, UINT
         }
     }
     return sum / double(size_t(w) * h * 3u);
+}
+
+double framePsnr(const uint8_t* a, const uint8_t* b, unsigned w, unsigned h, UINT pitch, DXGI_FORMAT fmt) {
+    double mse = 0.0;
+    for (unsigned y = 0; y < h; ++y) {
+        for (unsigned x = 0; x < w; ++x) {
+            const uint8_t* pa = a + size_t(y) * pitch + size_t(x) * 4u;
+            const uint8_t* pb = b + size_t(y) * pitch + size_t(x) * 4u;
+            if (fmt == DXGI_FORMAT_R8G8B8A8_UNORM) {
+                const double dr = double(pa[0]) - double(pb[0]);
+                const double dg = double(pa[1]) - double(pb[1]);
+                const double db = double(pa[2]) - double(pb[2]);
+                mse += dr * dr + dg * dg + db * db;
+            } else {
+                uint32_t wa = 0, wb = 0;
+                std::memcpy(&wa, pa, 4); std::memcpy(&wb, pb, 4);
+                const double s = 255.0 / 1023.0;
+                const double dr = (double(wa & 1023u) - double(wb & 1023u)) * s;
+                const double dg = (double((wa >> 10) & 1023u) - double((wb >> 10) & 1023u)) * s;
+                const double db = (double((wa >> 20) & 1023u) - double((wb >> 20) & 1023u)) * s;
+                mse += dr * dr + dg * dg + db * db;
+            }
+        }
+    }
+    mse /= double(size_t(w) * h * 3u);
+    return mse <= 1e-12 ? 99.99 : 10.0 * std::log10((255.0 * 255.0) / mse);
 }
 
 } // namespace
@@ -283,6 +310,20 @@ int wmain(int argc, wchar_t** argv) {
             check(!pipeline::amd_vfg_detail::buildFgxEma32HybridBackbone(weights, 32, 32, plan, error) &&
                   error.starts_with("Unexpected FGXEMA32 coordinate embedding shape"),
                   "FGXEMA32 rejects a mismatched coordinate embedding before reading it");
+
+            // FGX_Medium geometry & weight integrity checks
+            const auto g540 = pipeline::amd_vfg_detail::computeFgxMediumGeometry(1920, 1080, 540);
+            check(g540.flowW == 960 && g540.flowH == 540 && g540.padW == 960 && g540.padH == 544 && g540.padL == 0 && g540.padT == 2,
+                  "FGX_Medium 1080p@540p geometry exact");
+            const auto g720 = pipeline::amd_vfg_detail::computeFgxMediumGeometry(3840, 2160, 720);
+            check(g720.flowW == 1280 && g720.flowH == 720 && g720.padW == 1280 && g720.padH == 720 && g720.padL == 0 && g720.padT == 0,
+                  "FGX_Medium 4K@720p geometry exact");
+            const auto g864 = pipeline::amd_vfg_detail::computeFgxMediumGeometry(3840, 2160, 864);
+            check(g864.flowW == 1536 && g864.flowH == 864 && g864.padW == 1536 && g864.padH == 864,
+                  "FGX_Medium 4K@864p geometry exact");
+            std::unordered_map<std::string, FgxTensor> medWeights;
+            check(!pipeline::amd_vfg_detail::loadFgxMediumWeights(fixture.wstring(), medWeights, error) && medWeights.empty(),
+                  "FGX_Medium rejects truncated/non-DLL weight source");
         }
         std::filesystem::remove_all(tmpDir, ec);
     }
@@ -296,6 +337,10 @@ int wmain(int argc, wchar_t** argv) {
     const unsigned w = argc > 2 ? unsigned(_wtoi(argv[2])) : 640u;
     const unsigned h = argc > 3 ? unsigned(_wtoi(argv[3])) : 360u;
     const unsigned flowRes = argc > 4 ? unsigned(_wtoi(argv[4])) : 384u;
+    const unsigned quality = argc > 5 ? unsigned(_wtoi(argv[5])) : 2u;
+    const unsigned mult = argc > 6 ? unsigned(std::clamp(_wtoi(argv[6]), 2, 4)) : 3u;
+    const unsigned genFrames = mult - 1u;
+    const char* qualityTag = (quality == 1u) ? "Medium" : "High";
 
     // -------------------------------------------------------------------------
     // 2. Real NVIDIA adapter guard check (if an NVIDIA GPU is present)
@@ -322,7 +367,7 @@ int wmain(int argc, wchar_t** argv) {
     // -------------------------------------------------------------------------
     // 3. Real AMD adapter (0x1002) end-to-end GPU inference (SDR + HDR10 + 3X + Cut)
     // -------------------------------------------------------------------------
-    {
+    if (!GetEnvironmentVariableW(L"VEYRA_TEST_NV_ONLY", nullptr, 0)) {
         gfx::D3D12DeviceContext amdCtx;
         Status st = Status::Ok;
         gfx::DeviceContextDesc d{};
@@ -355,7 +400,9 @@ int wmain(int argc, wchar_t** argv) {
         check(pipeline::VfgAmdDmlBackend::dmlRuntimeAvailable(), "VfgAmdDmlBackend::dmlRuntimeAvailable");
         check(pipeline::VfgAmdDmlBackend::modelDllAvailable(runtimeRoot), "VfgAmdDmlBackend::modelDllAvailable");
         check(pipeline::VfgAmdDmlBackend::shadersAvailable(), "VfgAmdDmlBackend::shadersAvailable");
+        check(pipeline::VfgAmdDmlBackend::mediumShadersAvailable(), "VfgAmdDmlBackend::mediumShadersAvailable");
         check(pipeline::VfgAmdDmlBackend::runtimeAvailable(runtimeRoot), "VfgAmdDmlBackend::runtimeAvailable");
+        check(pipeline::VfgAmdDmlBackend::mediumRuntimeAvailable(runtimeRoot), "VfgAmdDmlBackend::mediumRuntimeAvailable");
 
         for (auto format : {DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R10G10B10A2_UNORM}) {
             const char* fmtName = (format == DXGI_FORMAT_R8G8B8A8_UNORM) ? "RGBA8" : "RGB10A2";
@@ -441,7 +488,7 @@ int wmain(int argc, wchar_t** argv) {
 
             pipeline::VfgAmdDmlBackend amdVfg;
             const auto t0 = std::chrono::steady_clock::now();
-            const bool initOk = amdVfg.initialize(amdCtx, ring.queue(), runtimeRoot, w, h, format, 3u, flowRes);
+            const bool initOk = amdVfg.initialize(amdCtx, ring.queue(), runtimeRoot, w, h, format, 3u, flowRes, quality);
             const double initMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             check(initOk && amdVfg.created(), fmtName);
             if (!initOk) continue;

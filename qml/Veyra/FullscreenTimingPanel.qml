@@ -42,11 +42,34 @@ Rectangle {
                     onClicked: panel.closeRequested()
                 }
             }
-            Text {
-                text: panel.telemetryAvailable ? veyra.submitFpsLabel + " " + (veyra.submitFpsKnown ? veyra.submitFps.toFixed(1) + " FPS" : "—") : ""
-                color: Theme.t1
-                font.family: Theme.fontMono
-                font.pixelSize: Theme.fsSmall
+            Flow {
+                visible: panel.telemetryAvailable
+                Layout.fillWidth: true
+                spacing: 8
+                Text {
+                    text: veyra.submitFpsLabel + " " + (veyra.submitFpsKnown ? veyra.submitFps.toFixed(1) : "—")
+                    color: Theme.t2
+                    font.family: Theme.fontMono
+                    font.pixelSize: Theme.fsSmall
+                }
+                Text {
+                    text: qsTr("上屏") + " " + (veyra.scanoutFpsKnown ? veyra.scanoutFps.toFixed(1) : "—")
+                    color: veyra.scanoutFpsKnown ? Theme.ok : Theme.t2
+                    font.family: Theme.fontMono
+                    font.pixelSize: Theme.fsSmall
+                    HoverHandler { id: panelScanoutHover }
+                    ToolTip.visible: panelScanoutHover.hovered && veyra.scanoutFpsHint.length > 0
+                    ToolTip.text: panel.telemetryAvailable ? veyra.scanoutFpsHint : ""
+                }
+                Text {
+                    text: qsTr("1% low") + " " + (veyra.scanoutLowFpsKnown ? veyra.scanoutLowFps.toFixed(1) : "—")
+                    color: Theme.t1
+                    font.family: Theme.fontMono
+                    font.pixelSize: Theme.fsSmall
+                    HoverHandler { id: panelLowHover }
+                    ToolTip.visible: panelLowHover.hovered && veyra.scanoutLowFpsHint.length > 0
+                    ToolTip.text: panel.telemetryAvailable ? veyra.scanoutLowFpsHint : ""
+                }
             }
             Loader {
                 Layout.alignment: Qt.AlignHCenter

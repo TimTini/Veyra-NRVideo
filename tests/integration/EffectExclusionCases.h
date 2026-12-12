@@ -74,7 +74,7 @@ static int effectExclusionCases(int argc,wchar_t** argv) {
     for(unsigned i=0;ok&&i<frameCount;++i){
         for(unsigned y=0;y<360;++y)for(unsigned x=0;x<640;++x){
             auto* p=frame->data[0]+size_t(y)*frame->linesize[0]+x*4;
-            p[0]=p[1]=p[2]=detailedPlane(x,y,i);p[3]=255;
+            p[0]=p[1]=p[2]=detailedPlane(x,y,desc.hudLock && i<30 ? 0 : i);p[3]=255;
             // Stable narrow glyph strokes over the scrolling background.
             if(subtitleHud){
                 const double world=std::sin((x+13*i)*.075)+std::cos((y+7*i)*.095);
@@ -119,6 +119,11 @@ static int effectExclusionCases(int argc,wchar_t** argv) {
             return error/count;
         };
         if(hudScope){
+            if(desc.hudLock && i==29){
+                const double paused=patchError(masked,enhanced,.50,133./360);
+                std::cout<<"HUD_PAUSED falseLockError="<<paused<<std::endl;
+                if(paused>1){ok=false;break;}
+            }
             ++realChecked;
             for(const uint8_t b:masked.pixels){outputHash^=b;outputHash*=1099511628211ull;}
             if(i+4>=frameCount){

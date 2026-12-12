@@ -16,6 +16,8 @@ inline constexpr auto packageMarker = L"portable-package.txt";
 inline constexpr auto versionState = L"current-version.txt";
 inline constexpr auto versionsFolder = L"versions";
 inline constexpr auto activeFolder = L"app";
+inline constexpr auto rollbackFolder = L"rollback";
+inline constexpr auto updateFolder = L".veyra-update";
 inline constexpr int overlayRestartExitCode = 44;
 
 inline std::optional<std::array<int, 3>> parseVersion(std::string_view version) {

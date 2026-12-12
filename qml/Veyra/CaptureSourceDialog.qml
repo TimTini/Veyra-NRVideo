@@ -312,15 +312,12 @@ DialogLayer {
             hint: veyra.captureFormatCostHint
                 ? qsTr("该格式需额外解码转换（延迟更高、更吃 CPU）；建议优先选 NV12（最省带宽）、YUY2（文字更锐利）或 P010（HDR 专用）")
                 : qsTr("推荐 NV12（最省带宽 · 通用）或 YUY2（文字更锐利）；HDR 请选 P010")
-            VSelect {
-                objectName: "capture-format"
-                enabled: !veyra.captureQueryBusy && veyra.captureResolutionId.length > 0 && veyra.captureFrameRateId.length > 0
-                opacity: enabled ? 1 : 0.5
-                implicitWidth: 220
-                value: captureDialog.labelOf(veyra.capturePixelOptions, veyra.capturePixelId, veyra.captureResolutionId.length ? qsTr("请选择像素格式") : qsTr("请先选择分辨率"))
-                options: veyra.capturePixelOptions
-                onPicked: id => veyra.capturePixelId = id
-            }
+            controlName: "capture-format"
+            selectable: !veyra.captureQueryBusy && veyra.captureResolutionId.length > 0 && veyra.captureFrameRateId.length > 0
+            placeholder: veyra.captureResolutionId.length ? qsTr("请选择像素格式") : qsTr("请先选择分辨率")
+            options: veyra.capturePixelOptions
+            selection: veyra.capturePixelId
+            onPicked: id => veyra.capturePixelId = id
         }
         VRow {
             objectName: "capture-legacy-entry"

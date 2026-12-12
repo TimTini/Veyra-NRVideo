@@ -40,7 +40,7 @@ DialogLayer {
     }
     VRow {
         visible: veyra.gameSubEnabled !== undefined
-        label: qsTr("电台/播客字幕")
+        label: qsTr("游戏字幕增强")
         hint: veyra.gameSubStatus || (veyra.gameSubDatabaseName
             ? qsTr("已就绪 · %1").arg(veyra.gameSubDatabaseName)
             : qsTr("使用本地音频索引匹配电台和播客"))

@@ -346,8 +346,8 @@ VPage {
             spacing: 8
             clip: true
             readonly property real loadingSpace: sourceLoading.visible ? sourceLoading.implicitWidth + spacing : 0
-            // Reserve a readable floor for sourceBtn (68px chrome + 96px text), formatTag, loading, and trailing spacer before showing outputTag.
-            readonly property real minFormatSpace: formatTag.visible ? Math.min(formatTag.implicitWidth, 120) + spacing : 0
+            // Reserve a readable floor for sourceBtn (68px chrome + 96px text), full formatTag, loading, and trailing spacer before showing outputTag.
+            readonly property real minFormatSpace: formatTag.visible ? formatTag.implicitWidth + spacing : 0
             readonly property real outputNeededWidth: 164 + minFormatSpace + loadingSpace + spacing + outputTag.implicitWidth + spacing
             readonly property real reservedOtherFull:
                 (formatTag.visible ? formatTag.implicitWidth + spacing : 0)
@@ -384,7 +384,7 @@ VPage {
                 Layout.minimumWidth: 0
                 Layout.preferredWidth: implicitWidth
                 Layout.maximumWidth: implicitWidth
-                ToolTip.visible: formatHover.hovered && width < implicitWidth
+                ToolTip.visible: formatHover.hovered && formatTag.truncated
                 ToolTip.text: text
                 HoverHandler { id: formatHover }
             }
@@ -451,7 +451,7 @@ VPage {
                 elideText: true
                 Layout.minimumWidth: 0
                 Layout.maximumWidth: implicitWidth
-                ToolTip.visible: outputHover.hovered && width < implicitWidth
+                ToolTip.visible: outputHover.hovered && outputTag.truncated
                 ToolTip.text: text
                 HoverHandler { id: outputHover }
             }
@@ -2799,6 +2799,17 @@ VPage {
                                 }
                             }
                             VRow {
+                                objectName: "list-fg-smooth"
+                                visible: veyra.fgEnabled && veyra.fgBackendName === "vfg"
+                                label: qsTr("补帧丝滑")
+                                hint: qsTr("默认关闭。与「60→30（智能兼容）」去重绑定，开启后自动切换；仅采集卡 2X 补帧生效：游戏自身掉帧导致帧对拉长时临时补 3X 让画面均匀，代价是约增加 16.7 ms 延迟，拉长帧对会多生成一帧。")
+                                VSwitch {
+                                    objectName: "list-fg-smooth-switch"
+                                    checked: veyra.fgSmooth === true
+                                    onToggled: v => { veyra.fgSmooth = v }
+                                }
+                            }
+                            VRow {
                                 label: qsTr("AMD VFG 渲染分辨率")
                                 visible: veyra.fgBackendName === "amdvfg"
                                 hint: qsTr("调节 DirectML 内部光流短边（原生支持，无需修改二进制）：540p 为原画质默认；480p/384p 可显著降低显卡负载")
@@ -2822,7 +2833,7 @@ VPage {
                             VRow {
                                 label: qsTr("VFG 自动调控")
                                 visible: veyra.fgBackendName === "vfg"
-                                enabled: veyra.vfgQuality !== 0 && veyra.fgMultiplier === 2
+                                enabled: veyra.vfgAutoRegulate || (veyra.vfgQuality !== 0 && veyra.fgMultiplier === 2)
                                 opacity: enabled ? 1 : 0.5
                                 hint: qsTr("实时采集 2X 时，当前档来不及赶上屏幕刷新，这一对帧就改用低档。多占约 2 GB 显存，显存不够时不生效")
                                 VSwitch {
@@ -3091,6 +3102,7 @@ VPage {
                 + "|" + String(veyra.fgEnabled === true) + "|" + String(veyra.fgBackendName || "")
                 + "|" + String(veyra.fgMultiplier || 0) + "|" + String(veyra.vfgQuality || 0)
                 + "|" + String(veyra.vfgFlowResolution || 0) + "|" + String(veyra.vfgHighFlowResolution || 0)
+                + "|" + String(veyra.fgSmooth === true)
                 + "|" + String(veyra.srEnabled === true) + "|" + String(veyra.nrAnyEnabled === true)
                 + "|" + String((veyra.chain || []).length)
             onResetKeyChanged: dismissedLabel = ""
@@ -3160,7 +3172,7 @@ VPage {
                                                      disabled: !t.usable, checked: t.index === veyra.subtitlePrimary })))
             .concat(root.portable ? [] : [{ label: qsTr("加载外部字幕…"), icon: "import", act: "load" },
                      { sep: true }]))
-            .concat(veyra.gameSubEnabled === undefined ? [] : [{ label: qsTr("电台/播客字幕"), note: veyra.gameSubStatus || veyra.gameSubDatabaseName,
+            .concat(veyra.gameSubEnabled === undefined ? [] : [{ label: qsTr("游戏字幕增强"), note: veyra.gameSubStatus || veyra.gameSubDatabaseName,
                          checked: veyra.gameSubEnabled, act: "gamesub" }])
             .concat(root.portable ? [] : [{ label: qsTr("字幕设置…"), note: qsTr("字体、字号、描边、位置、延时"), icon: "type", act: "dlg" },
                      { label: qsTr("实时翻译设置…"), icon: "type", act: "translation" }])

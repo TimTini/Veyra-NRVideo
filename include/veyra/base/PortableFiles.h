@@ -11,6 +11,22 @@ inline bool plainPath(const std::filesystem::path& path, bool directory) {
         && bool(attrs & FILE_ATTRIBUTE_DIRECTORY) == directory;
 }
 
+inline std::filesystem::path extendedPath(const std::filesystem::path& path) {
+    auto name = path.lexically_normal().make_preferred().native();
+    if (!name.starts_with(LR"(\\?\)")) {
+        if (name.starts_with(LR"(\\)")) name = LR"(\\?\UNC\)" + name.substr(2);
+        else name = LR"(\\?\)" + name;
+    }
+    return std::filesystem::path(name);
+}
+
+inline bool removeDirectoryTree(const std::filesystem::path& dir) {
+    if (!plainPath(dir, true)) return !std::filesystem::exists(dir);
+    std::error_code ec;
+    std::filesystem::remove_all(extendedPath(dir), ec);
+    return !ec;
+}
+
 // The launcher holds the installation lock while this file is being replaced.
 inline bool writeSmallFile(const std::filesystem::path& path, std::string_view data) {
     auto temporary = path;

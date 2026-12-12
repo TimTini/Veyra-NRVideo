@@ -81,6 +81,7 @@ VPage {
         { id: "look",   label: qsTr("外观"), icon: "palette" },
         { id: "window", label: qsTr("启动与窗口"), icon: "appwin" },
         { id: "play",   label: qsTr("播放", "section"), icon: "play" },
+        { id: "gamesub", label: qsTr("游戏字幕增强"), icon: "cc" },
         { id: "audio",  label: qsTr("音频"), icon: "vol" },
         { id: "perf",   label: qsTr("性能"), icon: "gauge" },
         { id: "compat", label: qsTr("兼容"), icon: "monitor" },
@@ -316,6 +317,32 @@ VPage {
                         Repeater {
                             model: [
                                 { id: "playPause", a: qsTr("播放 / 暂停") },
+                                { id: "seekBack", a: qsTr("后退 5 秒") },
+                                { id: "seekForward", a: qsTr("前进 5 秒") },
+                                { id: "prevTrack", a: qsTr("上一集 / 上一个文件") },
+                                { id: "nextTrack", a: qsTr("下一集 / 下一个文件") },
+                                { id: "volumeUp", a: qsTr("提高音量") },
+                                { id: "volumeDown", a: qsTr("降低音量") },
+                                { id: "mute", a: qsTr("静音 / 取消静音") },
+                                { id: "rotateVideo", a: qsTr("画面顺时针旋转 90°") },
+                                { id: "presetNext", a: qsTr("下一个预设") },
+                                { id: "presetPrev", a: qsTr("上一个预设") },
+                                { id: "fgMultiplierCycle", a: qsTr("切换补帧倍率") },
+                                { id: "fgToggle", a: qsTr("补帧开关") },
+                                { id: "srToggle", a: qsTr("超分开关") },
+                                { id: "nrToggle", a: qsTr("NR 开关") },
+                                { id: "compareToggle", a: qsTr("画面对比开关") },
+                                { id: "toggleGameSub", a: qsTr("游戏字幕增强总开关") },
+                                { id: "toggleNpcMode", a: qsTr("切换路人字幕匹配模式") },
+                                { id: "playlist", a: qsTr("播放列表") },
+                                { id: "openFile", a: qsTr("打开本地文件") },
+                                { id: "openUrl", a: qsTr("打开网络地址") },
+                                { id: "exportPage", a: qsTr("进入导出页") },
+                                { id: "subtitleToggle", a: qsTr("字幕开关") },
+                                { id: "subtitleCyclePrimary", a: qsTr("切换主字幕轨") },
+                                { id: "subtitleCycleSecondary", a: qsTr("切换副字幕轨") },
+                                { id: "subtitleDelayBack", a: qsTr("字幕提前 50 ms") },
+                                { id: "subtitleDelayForward", a: qsTr("字幕延后 50 ms") },
                                 { id: "fullscreen", a: qsTr("全屏"), note: qsTr("F11 / Alt+Enter 也可以") },
                                 { id: "lock", a: qsTr("锁定全屏控制条") },
                                 { id: "hold", a: qsTr("按住查看原画") },
@@ -608,7 +635,7 @@ VPage {
                     active: !root.portable
                     visible: root.section !== "look"
                     sourceComponent: ColumnLayout {
-                        readonly property var columns: ({play: secPlay, audio: secAudio, perf: secPerf, compat: secCompat, comp: secComp})
+                        readonly property var columns: ({play: secPlay, gamesub: secGameSub, audio: secAudio, perf: secPerf, compat: secCompat, comp: secComp})
 
                 // --- 播放 ---
                 ColumnLayout {
@@ -956,6 +983,15 @@ VPage {
                             }
                         }
                         VRow {
+                            label: qsTr("录制时包含 GameSub HUD")
+                            hint: qsTr("将增强字幕、歌词和 HUD 写入手动录制的 MP4，下次录制时生效")
+                            VSwitch {
+                                objectName: "set-rec-gamesub-hud"
+                                checked: veyra.preferences.recordGameSubHud !== false
+                                onToggled: v => veyra.setPreference("recordGameSubHud", v)
+                            }
+                        }
+                        VRow {
                             label: qsTr("录制声音")
                             hint: qsTr("录入所选音频输入，不受音量、静音和本机音频监听开关影响；采集卡需选择音频输入")
                             VSwitch {
@@ -1037,6 +1073,16 @@ VPage {
                                 options: [{id: "0", label: qsTr("自动")}, {id: "30", label: "30"}, {id: "60", label: "60"}, {id: "120", label: "120"}]
                                 current: String(veyra.virtualCameraFps)
                                 onPicked: id => veyra.setPreference("virtualCameraFps", Number(id))
+                            }
+                        }
+                        VRow {
+                            objectName: "set-virtual-camera-subtitles"
+                            label: qsTr("虚拟摄像头包含字幕与游戏 HUD")
+                            hint: qsTr("开启后，将普通字幕、实时翻译与电台/警用游戏 HUD 直接合成进虚拟摄像头画面，便于推流或共享。")
+                            VSwitch {
+                                objectName: "set-virtual-camera-subtitles-switch"
+                                checked: veyra.preferences.virtualCameraSubtitles !== false
+                                onToggled: v => veyra.setPreference("virtualCameraSubtitles", v)
                             }
                         }
                         VRow {
@@ -1124,13 +1170,39 @@ VPage {
                             lineHeight: 1.3
                         }
                     }
+
+                }
+
+                // --- 游戏字幕增强 ---
+                ColumnLayout {
+                    id: secGameSub
+                    objectName: "sec-gamesub"
+                    Layout.fillWidth: true
+                    spacing: 12
+                    visible: root.section === "gamesub"
+                    readonly property bool radioEnabled: Number(veyra.preferences.gameSubRadioEnabled ?? 1) !== 0
+                    readonly property bool npcEnabled: Number(veyra.preferences.gameSubNpcEnabled ?? 1) !== 0
+                    readonly property bool lyricsEnabled: Number(veyra.preferences.gameSubLyricsEnabled ?? 1) !== 0
+                    readonly property bool policeEnabled: Number(veyra.preferences.gameSubPoliceEnabled ?? 1) !== 0
+                    VH1 { text: qsTr("游戏字幕增强") }
+                    Text {
+                        text: qsTr("实时监听游戏音频，为原本缺少字幕的电台播客、音乐歌词、街头路人对话和警用电台补充字幕与战术 HUD。4 类字幕可独立开关并分别调整样式。")
+                        color: Theme.t2
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fsBody
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                    }
+                    VEyebrow { text: qsTr("总开关与通用") }
                     VGroup {
+                        objectName: "gamesub-general-group"
                         visible: veyra.gameSubEnabled !== undefined
                         VRow {
-                            label: qsTr("电台/播客字幕")
-                            hint: veyra.gameSubStatus || (veyra.gameSubDatabaseName
-                                ? qsTr("已就绪 · %1（开启期间暂时接管实时翻译的字幕位置）").arg(veyra.gameSubDatabaseName)
-                                : qsTr("使用本地音频索引匹配电台和播客"))
+                            objectName: "gamesub-status-row"
+                            label: qsTr("启用游戏字幕增强")
+                            hint: veyra.gameSubStatus || qsTr("总开关。开启后自动加载字幕库并监听游戏音频；关闭后完全停止后台识别，不占用性能。")
+                            hintColor: veyra.gameSubStatus ? Theme.t2 : Theme.t3
+                            hintBelow: hint.includes("\n")
                             VSwitch {
                                 objectName: "set-gamesub-subtitles"
                                 checked: veyra.gameSubEnabled === true
@@ -1138,7 +1210,9 @@ VPage {
                             }
                         }
                         VRow {
-                            label: qsTr("电台/播客字幕显示")
+                            objectName: "gamesub-display-mode-row"
+                            label: qsTr("字幕语言")
+                            hint: qsTr("统一设置所有游戏字幕的语言显示方式：中文优先（无译文时显示原文）、仅显示原文，或中英双语对照。")
                             VSelect {
                                 objectName: "set-gamesub-display-mode"
                                 options: [{ id: "0", label: qsTr("中文优先") },
@@ -1149,31 +1223,11 @@ VPage {
                             }
                         }
                         VRow {
-                            label: qsTr("电台/播客字幕大小")
-                            VSeg {
-                                objectName: "set-gamesub-size"
-                                options: [{ id: "0", label: qsTr("小") }, { id: "1", label: qsTr("中") }, { id: "2", label: qsTr("大") }]
-                                current: String(veyra.preferences.gameSubSize ?? 1)
-                                onPicked: id => veyra.setPreference("gameSubSize", Number(id))
-                            }
-                        }
-                        VRow {
-                            label: qsTr("电台/播客字幕位置")
-                            hint: qsTr("按游戏默认字幕区域定位。")
-                            VSeg {
-                                objectName: "set-gamesub-position"
-                                options: [{ id: "1", label: qsTr("上部") },
-                                          { id: "2", label: qsTr("官方字幕上方") },
-                                          { id: "0", label: qsTr("官方字幕下方") }]
-                                current: String(veyra.preferences.gameSubPosition ?? 0)
-                                onPicked: id => veyra.setPreference("gameSubPosition", Number(id))
-                            }
-                        }
-                        VRow {
-                            label: qsTr("电台/播客字幕时间")
+                            objectName: "gamesub-offset-row"
+                            label: qsTr("字幕时间微调")
                             hint: veyra.audioSyncMode === 0 && veyra.audioSyncLive
-                                ? qsTr("跟随音频估算补偿（%1 ms）；正值提前，负值延后。").arg(veyra.audioCompensationMs.toFixed(0))
-                                : qsTr("跟随音频播放；正值提前，负值延后。")
+                                ? qsTr("已自动跟随音频延迟补偿（%1 ms）。如果字幕仍然偏快或偏慢，可拖动微调：正值让字幕提前，负值让字幕延后。").arg(veyra.audioCompensationMs.toFixed(0))
+                                : qsTr("当字幕与声音不同步时可手动微调：向右拖（正值）让字幕提前出现，向左拖（负值）让字幕延后出现；双击右侧数值可直接输入。")
                             value: gamesubOffset.displayedValue + " ms"
                             VSlider {
                                 id: gamesubOffset
@@ -1196,6 +1250,148 @@ VPage {
                                 ghost: true
                                 text: qsTr("打开目录")
                                 onClicked: veyra.openGameSubDirectory()
+                            }
+                        }
+                    }
+                    VEyebrow { text: qsTr("独立更新"); Layout.topMargin: 4 }
+                    VGroup {
+                        objectName: "gamesub-radio-group"
+                        VRow {
+                            objectName: "gamesub-radio-enabled-row"
+                            label: qsTr("电台与播客字幕")
+                            hint: qsTr("开启后显示车内电台主持人发言、电台广告以及播客节目字幕；播放电台或音乐时会自动优先显示，不与路人对话混在一起。")
+                            VSwitch {
+                                objectName: "set-gamesub-radio"
+                                checked: secGameSub.radioEnabled
+                                onToggled: checked => veyra.setPreference("gameSubRadioEnabled", checked ? 1 : 0)
+                            }
+                        }
+                        VRow {
+                            objectName: "gamesub-size-row"
+                            label: qsTr("对白字幕大小")
+                            hint: qsTr("调整电台、播客和路人 NPC 对白字幕的字体大小，不影响音乐歌词与警用电台。")
+                            enabled: secGameSub.radioEnabled || secGameSub.npcEnabled
+                            opacity: enabled ? 1 : 0.5
+                            VSeg {
+                                objectName: "set-gamesub-size"
+                                options: [{ id: "0", label: qsTr("小") }, { id: "1", label: qsTr("中") }, { id: "2", label: qsTr("大") }]
+                                current: String(veyra.preferences.gameSubSize ?? 1)
+                                onPicked: id => veyra.setPreference("gameSubSize", Number(id))
+                            }
+                        }
+                        VRow {
+                            objectName: "gamesub-position-row"
+                            label: qsTr("对白字幕位置")
+                            hint: qsTr("选择电台、播客与路人字幕的显示位置，自动避开游戏自带字幕；放在上部也会避让警情面板。")
+                            enabled: secGameSub.radioEnabled || secGameSub.npcEnabled
+                            opacity: enabled ? 1 : 0.5
+                            VSeg {
+                                objectName: "set-gamesub-position"
+                                options: [{ id: "1", label: qsTr("上部") },
+                                          { id: "2", label: qsTr("官方字幕上方") },
+                                          { id: "0", label: qsTr("官方字幕下方") }]
+                                current: String(veyra.preferences.gameSubPosition ?? 0)
+                                onPicked: id => veyra.setPreference("gameSubPosition", Number(id))
+                            }
+                        }
+                    }
+                    VEyebrow { text: qsTr("路人 NPC"); Layout.topMargin: 4 }
+                    VGroup {
+                        objectName: "gamesub-npc-group"
+                        VRow {
+                            objectName: "gamesub-npc-enabled-row"
+                            label: qsTr("路人 NPC 字幕")
+                            hint: qsTr("开启后显示街头行人、商店等环境路人的闲聊字幕。字号与位置跟随上方“对白字幕”设置，播放电台或歌曲时会自动让位。")
+                            VSwitch {
+                                objectName: "set-gamesub-npc"
+                                checked: secGameSub.npcEnabled
+                                onToggled: checked => veyra.setPreference("gameSubNpcEnabled", checked ? 1 : 0)
+                            }
+                        }
+                        NpcSubtitleModeRow {
+                            bridge: veyra
+                            enabled: secGameSub.npcEnabled
+                            opacity: enabled ? 1 : 0.5
+                        }
+                    }
+                    VEyebrow { text: qsTr("音乐歌词"); Layout.topMargin: 4 }
+                    VGroup {
+                        objectName: "gamesub-lyrics-group"
+                        VRow {
+                            objectName: "gamesub-lyrics-enabled-row"
+                            label: qsTr("音乐歌词字幕")
+                            hint: qsTr("开启后在识别到电台歌曲时显示逐句滚动歌词；关闭后不再显示任何音乐歌词、歌名或歌手信息。")
+                            VSwitch {
+                                objectName: "set-gamesub-lyrics"
+                                checked: secGameSub.lyricsEnabled
+                                onToggled: checked => veyra.setPreference("gameSubLyricsEnabled", checked ? 1 : 0)
+                            }
+                        }
+                        VRow {
+                            objectName: "gamesub-lyrics-size-row"
+                            label: qsTr("歌词字号")
+                            hint: qsTr("单独调整滚动歌词的文字大小，不影响电台播客、路人或警用电台字幕。")
+                            enabled: secGameSub.lyricsEnabled
+                            opacity: enabled ? 1 : 0.5
+                            VSeg {
+                                objectName: "set-gamesub-lyrics-size"
+                                options: [{id:"0",label:qsTr("小")},{id:"1",label:qsTr("中")},{id:"2",label:qsTr("大")}]
+                                current: String(veyra.preferences.gameSubLyricsSize ?? 1)
+                                onPicked: id => veyra.setPreference("gameSubLyricsSize", Number(id))
+                            }
+                        }
+                        VRow {
+                            objectName: "gamesub-lyrics-position-row"
+                            label: qsTr("歌词位置")
+                            hint: qsTr("选择歌词停靠在画面哪一侧：“左/右”附带显示歌名与歌手，“上/下”仅显示精简歌词。")
+                            enabled: secGameSub.lyricsEnabled
+                            opacity: enabled ? 1 : 0.5
+                            VSeg {
+                                objectName: "set-gamesub-lyrics-position"
+                                options: [{id:"2",label:qsTr("上")},{id:"3",label:qsTr("下")},
+                                          {id:"1",label:qsTr("左")},{id:"0",label:qsTr("右")}]
+                                current: String(veyra.preferences.gameSubLyricsPosition ?? 0)
+                                onPicked: id => veyra.setPreference("gameSubLyricsPosition", Number(id))
+                            }
+                        }
+                    }
+                    VEyebrow { text: qsTr("警用电台"); Layout.topMargin: 4 }
+                    VGroup {
+                        objectName: "gamesub-police-group"
+                        VRow {
+                            objectName: "gamesub-police-enabled-row"
+                            label: qsTr("警用电台字幕")
+                            hint: qsTr("开启后在画面左上区域独立显示警方调度与警员无线电播报字幕，不遮挡底部对白；关闭后同时隐藏警方情报面板。")
+                            VSwitch {
+                                objectName: "set-gamesub-police"
+                                checked: secGameSub.policeEnabled
+                                onToggled: checked => veyra.setPreference("gameSubPoliceEnabled", checked ? 1 : 0)
+                            }
+                        }
+                        VRow {
+                            objectName: "gamesub-police-display-row"
+                            label: qsTr("警用电台显示")
+                            hint: qsTr("简洁播报：仅显示警用电台逐句字幕，画面更清爽；详细信息：额外在所选位置显示警方情报面板（目视状态、最后位置、载具与增援动态）。")
+                            enabled: Number(veyra.preferences.gameSubPoliceEnabled ?? 1) !== 0
+                            opacity: enabled ? 1 : 0.5
+                            VSeg {
+                                objectName: "set-gamesub-police-display-mode"
+                                options: [{id:"0",label:qsTr("简洁播报")},
+                                          {id:"1",label:qsTr("详细信息")}]
+                                current: String(veyra.preferences.gameSubPoliceDisplayMode ?? 1)
+                                onPicked: id => veyra.setPreference("gameSubPoliceDisplayMode", Number(id))
+                            }
+                        }
+                        VRow {
+                            objectName: "gamesub-police-position-row"
+                            label: qsTr("警用电台位置")
+                            hint: qsTr("右下角布局将无线电字幕放在情报面板上方。")
+                            VSeg {
+                                objectName: "set-gamesub-police-position"
+                                options: [{id:"0",label:qsTr("左上角")},
+                                          {id:"1",label:qsTr("右下角")}]
+                                current: String(veyra.preferences.gameSubPolicePosition ?? 0)
+                                onPicked: id => veyra.setPreference("gameSubPolicePosition", Number(id))
                             }
                         }
                     }
@@ -1267,11 +1463,11 @@ VPage {
                     VGroup {
                         VRow {
                             label: qsTr("GPU 优先级")
-                            hint: veyra.gpuPriorityStatus + qsTr("；默认“高”，同时运行游戏或其他重负载程序变慢时可改为“普通”")
+                            hint: veyra.gpuPriorityStatus + qsTr("。默认使用「高」。自动模式在窗口使用「高」，全屏确认直出后可切到「实时」。")
                             VSeg {
                                 objectName: "set-gpu-priority"
-                                options: [{ id: "normal", label: qsTr("普通") }, { id: "high", label: qsTr("高") }, { id: "realtime", label: qsTr("实时") }]
-                                current: veyra.preferences.gpuPriority || "high"
+                                options: [{ id: "auto", label: qsTr("自动") }, { id: "normal", label: qsTr("普通") }, { id: "high", label: qsTr("高") }, { id: "realtime", label: qsTr("实时") }]
+                                current: veyra.gpuPriorityMode
                                 onPicked: id => veyra.setPreference("gpuPriority", id)
                             }
                         }
@@ -1486,7 +1682,7 @@ VPage {
                     }
                 }
 
-                // --- 快捷键 ----------------------------------------------
+                // --- 组件与许可 ------------------------------------------
                 ColumnLayout {
                     id: secComp
                     Layout.fillWidth: true

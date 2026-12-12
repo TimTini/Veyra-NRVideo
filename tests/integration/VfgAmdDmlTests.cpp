@@ -206,6 +206,16 @@ int wmain(int argc, wchar_t** argv) {
                   "GraphDescription passes AMD flow resolution into the AMD VFG stage");
         }
 
+        {
+            StageRequest req{}; req.fg = true; req.fgMultiplier = 3; req.width = 1920; req.height = 1080;
+            req.nvidiaAdapter = false; req.amdAdapter = true;
+            EnhancementSettings native = s;
+            native.frameGenerationBackend = FrameGenerationBackend::Vfg;
+            pipeline::EnhanceGraphDesc gd{};
+            describeStages(req, native, gd);
+            check(!gd.enableFg, "GraphDescription disables native CUDA Vfg on AMD");
+        }
+
         // PresetStore v44 & PresetLibrary v32 / ChainSessionStore v27 round-trip
         const auto tmpDir = std::filesystem::temp_directory_path() / L"veyra-amd-vfg-contract-test";
         std::error_code ec;

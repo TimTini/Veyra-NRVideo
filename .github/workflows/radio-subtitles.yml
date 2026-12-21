@@ -35,15 +35,16 @@ jobs:
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: '3.12'
-      - run: python -m pip install -r scripts/gamesub/requirements.txt
+      - run: python -m venv "$env:RUNNER_TEMP\radio-venv"
+      - run: '& "$env:RUNNER_TEMP\radio-venv\Scripts\python.exe" -m pip install -r scripts/gamesub/requirements.txt'
       - run: cmake -S scripts/gamesub/native/compat -B work/compat -A x64
       - run: cmake --build work/compat --config Release --parallel 2
       - name: Exercise the worker protocol, recognition and OBS using generated data
         env:
           PYTHONPATH: scripts/gamesub/python;scripts/gamesub
           GAMESUB_COMPAT_LIBRARY: ${{ github.workspace }}/work/compat/Release/gamesub_compat.dll
-        run: python -m unittest discover -s scripts/gamesub/tests -v
-      - run: python -B scripts/i18n/extract.py --check
+        run: '& "$env:RUNNER_TEMP\radio-venv\Scripts\python.exe" -m unittest discover -s scripts/gamesub/tests -v'
+      - run: '& "$env:RUNNER_TEMP\radio-venv\Scripts\python.exe" -X utf8 -B scripts/i18n/extract.py --check'
   host-policy:
     runs-on: windows-2022
     timeout-minutes: 5

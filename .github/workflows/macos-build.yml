@@ -41,12 +41,23 @@ jobs:
   build:
     runs-on: macos-15
     timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
         with:
           persist-credentials: false
       - name: Install build tools
         run: brew install uv python@3.14 dav1d opus openssl@3
+      - name: Check C++20 stop token support
+        run: |
+          probe='#include <stop_token>
+          int main() { std::stop_source source; std::stop_token token = source.get_token(); std::stop_callback callback(token, [] {}); return source.request_stop() ? 0 : 1; }'
+          if ! printf '%s\n' "$probe" | clang++ -std=c++20 -x c++ - -o "$RUNNER_TEMP/stop-token-probe"; then
+            printf '%s\n' "$probe" | clang++ -std=c++20 -fexperimental-library -x c++ - -o "$RUNNER_TEMP/stop-token-probe"
+            echo "CXXFLAGS=${CXXFLAGS:+$CXXFLAGS }-fexperimental-library" >> "$GITHUB_ENV"
+            echo "OBJCXXFLAGS=${OBJCXXFLAGS:+$OBJCXXFLAGS }-fexperimental-library" >> "$GITHUB_ENV"
+          fi
       - name: Build and run CTest
         run: |
           mkdir -p work

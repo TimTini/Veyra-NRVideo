@@ -60,7 +60,12 @@ if [[ ! -d chiaki-stage ]]; then
     cp -R chiaki-verify chiaki-stage
     for patch in "$repo"/scripts/remoteplay/patches/*.patch; do git -C chiaki-stage apply "$patch"; done
 fi
+mkdir -p "$root/openssl-headers"
+ln -sfn "$(brew --prefix openssl@3)/include/openssl" "$root/openssl-headers/openssl"
+export VEYRA_OPENSSL_HEADERS="$root/openssl-headers"
+printf '%s\n' 'include_directories(BEFORE "$ENV{VEYRA_OPENSSL_HEADERS}")' > "$root/openssl-headers.cmake"
 cmake -S "$repo" -B "$repo/work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_PROJECT_INCLUDE="$root/openssl-headers.cmake" \
     -DCMAKE_OSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-$(sw_vers -productVersion | cut -d. -f1,2)}" \
     -DCMAKE_PREFIX_PATH="$qt;$root/rp-deps;$(brew --prefix opus);$(brew --prefix openssl@3)" \
     -DFFMPEG_TOOL="$root/ffmpeg/bin/ffmpeg" -DVEYRA_RP_CHIAKI_SOURCE_DIR="$root/chiaki-stage" \

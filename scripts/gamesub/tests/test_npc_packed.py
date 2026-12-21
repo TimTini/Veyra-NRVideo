@@ -114,8 +114,8 @@ class NpcPackedTests(unittest.TestCase):
         path=self.root/'resources.json';path.write_text(json.dumps(dict(version=1,resources=[dict(
             id='npc',backend='landmark',database=str(self.meta),config=asdict(self.cfg))])))
         resource,=load_resources(path)
-        self.assertEqual(resource.backend,'compact')
-        self.assertEqual(resource.index,(self.root/'npc.postings.index.json').resolve())
+        self.assertEqual(resource.backend,'landmark')
+        self.assertIsNone(resource.index)
         self.native=resource.open()
         self.assertEqual(type(self.native).__name__,'NativeNpcLibrary')
         self.assertIsNotNone(self.native.index)

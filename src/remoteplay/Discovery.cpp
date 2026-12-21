@@ -8,6 +8,8 @@
 #include <cerrno>
 #include <ifaddrs.h>
 #include <net/if.h>
+#include <netdb.h>
+#include <strings.h>
 #include <memory>
 #endif
 #include <format>
@@ -51,7 +53,12 @@ struct ConsoleProbe {
             if (!chiaki_discovery_host_is_ps5(&host) || !host.host_addr ||
                 std::strcmp(host.host_addr, probe.address) != 0)
                 continue;
-            if (!probe.consoleId.empty() && (!host.host_id || _stricmp(host.host_id, probe.consoleId.c_str()) != 0))
+            if (!probe.consoleId.empty() && (!host.host_id ||
+#ifdef _WIN32
+                _stricmp(host.host_id, probe.consoleId.c_str()) != 0))
+#else
+                strcasecmp(host.host_id, probe.consoleId.c_str()) != 0))
+#endif
                 continue;
             if (host.state == CHIAKI_DISCOVERY_HOST_STATE_UNKNOWN) continue;
             {
@@ -166,6 +173,9 @@ LocalPs5Preparation prepareLocalPs5(const NativeConnectRequest& request, std::st
     sockaddr_storage destination{};
     auto& target = *reinterpret_cast<sockaddr_in*>(&destination);
     target.sin_family = AF_INET;
+#ifdef __APPLE__
+    target.sin_len = sizeof(sockaddr_in);
+#endif
     if (inet_pton(AF_INET, request.host.c_str(), &target.sin_addr) != 1) {
         addrinfo hints{};
         hints.ai_family = AF_INET;

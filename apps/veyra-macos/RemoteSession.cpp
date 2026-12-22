@@ -177,7 +177,7 @@ void RemoteSession::startHdmiController(QString host){
     d->controlOnly=true;
     d->viewOnly=false;
     d->handoffPending=false;
-    d->recovery={};
+    d->recovery=StreamRecovery{};
     startPaired();
 }
 void RemoteSession::stopHdmiController(){
@@ -263,7 +263,7 @@ bool RemoteSession::connectConsole(QString host,QString accountId,QString pin, i
     d->request.video = video;
     d->viewOnly = viewOnly;
     d->handoffPending = true;
-    d->stopping=false;d->request.host=address;d->recovery={};
+    d->stopping=false;d->request.host=address;d->recovery=StreamRecovery{};
     if(saved) {
         d->request.credentials=std::move(*saved);
         d->hasPair=true;
